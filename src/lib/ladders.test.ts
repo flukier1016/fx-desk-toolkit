@@ -43,7 +43,11 @@ describe("分桶 vega", () => {
   it("45 天的头寸夹在 1M 和 3M 之间:两边的份额(手算)与 vega(SciPy)", () => {
     const c = buildVolCurve(today, nodes)!, rows = pillarLadder(lines([pos(45)], m, today, (_, d) => c.vol(d)), m, today, nodes, c);
     near(rows[1].vega, 5149.227986, 1e-3); near(rows[2].vega, 4773.960742, 1e-3); expect([rows[0], rows[3], rows[4]].every((r) => r.vega === 0)).toBe(true);
-    near(rows[1].weighted, 8822.303015, 1e-3); near(rows[2].weighted, 4773.960742, 1e-3);
+    near(rows[1].weighted, 7322.452451, 1e-3); near(rows[2].weighted, 6788.804192, 1e-3); // 按这笔自己的 45 天折,不按期限点的天数
+  });
+  it("只有 1W、2W 两个期限点,364 天的头寸:份额一正一负,折 3M 的合计仍是总 vega 的一半(SciPy)", () => {
+    const two = [node("1W", 7, 0.05), node("2W", 14, 0.05)], c = buildVolCurve(today, two)!, rows = pillarLadder(lines([pos(364, { notional: 1e7 })], m, today, (_, d) => c.vol(d)), m, today, two, c);
+    near(rows[0].vega, -238318.765, 0.01); near(rows[1].vega, 486170.281, 0.01); near(rows[0].weighted + rows[1].weighted, 123925.758, 0.01);
   });
   it("gamma、theta、笔数按到期段归类,加总等于头寸簿的合计", () => {
     const c = buildVolCurve(today, nodes)!, rows = pillarLadder(lines(book, m, today, (p) => p.sigma), m, today, nodes, c), t = totalRisk(valueBook(book, m, today));

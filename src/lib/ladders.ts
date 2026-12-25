@@ -1,5 +1,6 @@
 /** L2 · 整本头寸的风险阶梯:按标准期限点拆 vega,按即期情景全部重估(纯函数)
- *  不变量:某一点的 vega × 波动率变动 = 只动这一点再全部重估的一阶损益;曲线是平的时候各点之和等于总 vega;
+ *  不变量:某一点的 vega × 波动率变动 = 只动这一点再全部重估的一阶损益;曲线是平的、周末和事件不加权时各点之和等于总 vega
+ *         (加了权重,期限点动 1%,夹在中间的日子 σ 不一定正好动 1%,两者就会有出入);
  *         即期阶梯中间一格损益为零,delta 是损益对即期的导数,gamma 是 delta 的导数。
  */
 import { gk } from "./gk";
@@ -40,15 +41,15 @@ export function spotLadder(ls: Line[], m: BookMarket, shocks: number[]): SpotRow
 export interface PillarRow { label: string; vega: number; weighted: number; n: number; gamma: number; theta: number; }
 /** 期限阶梯。vega 按“这一点的 σ 动 1%”拆:两点之间到期的头寸,两边各分一部分。
  *  gamma、theta 和笔数按到期日落在哪一段归类(前一点之后、到这一点为止),最后一点之后另起一行。
- *  weighted:折成 refDays 天的等价 vega,乘 √(refDays ÷ 该点天数),对应“短端波动率动得比长端多”的经验规律 */
+ *  weighted:折成 refDays 天的等价 vega,对应“短端波动率动得比长端多”的经验规律。每笔按自己的到期天数乘 √(refDays ÷ 天数),
+ *  不用期限点的天数:期限点填得少时,远端头寸会被短端的天数放大几倍 */
 export function pillarLadder(ls: Line[], m: BookMarket, today: number, nodes: VolNode[], curve: VolCurve, refDays = 91): PillarRow[] {
   const ns = [...nodes].sort((a, b) => a.day - b.day);
   const rows = [...ns.map((x) => x.label), `${ns[ns.length - 1].label} 以后`].map((label): PillarRow => ({ label, vega: 0, weighted: 0, n: 0, gamma: 0, theta: 0 }));
   for (const l of ls) {
     const day = addDays(today, l.days), g = sum([l], m, m.S), at = ns.findIndex((x) => x.day >= day), row = rows[at < 0 ? ns.length : at];
     row.n++; row.gamma += g.gamma; row.theta += g.theta;
-    if (l.days > 0) curve.sens(day).forEach((w, i) => { rows[i].vega += g.vega * w; });
+    if (l.days > 0) curve.sens(day).forEach((w, i) => { rows[i].vega += g.vega * w; rows[i].weighted += g.vega * w * Math.sqrt(refDays / l.days); });
   }
-  ns.forEach((x, i) => { rows[i].weighted = rows[i].vega * Math.sqrt(refDays / diffDays(today, x.day)); });
   return rows;
 }

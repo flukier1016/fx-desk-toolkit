@@ -61,6 +61,7 @@ export default function RiskLadder() {
   const spot = ok ? spotLadder(ls, mkt, shocks) : [], base = spot[hn];
   const sumOf = (k: "vega" | "weighted" | "gamma" | "theta" | "n") => pil.reduce((a, r) => a + r[k], 0);
   const maxVega = Math.max(...pil.map((r) => Math.abs(r.vega)), 1e-9), late = pil.length > 0 && pil[pil.length - 1].n > 0;
+  const off = base && Math.abs(sumOf("vega") - base.vega) > 0.02 * pil.reduce((a, r) => a + Math.abs(r.vega), 0);
 
   const METRICS: { value: Metric; label: string; unit: string }[] = [
     { value: "pnl", label: "损益", unit: c.quote }, { value: "delta", label: "Delta", unit: c.base },
@@ -100,8 +101,9 @@ export default function RiskLadder() {
                 <span className="absolute inset-y-0 rounded-sm" style={{ background: `var(--color-${r.vega >= 0 ? "forest" : "crimson"})`, width: `${(Math.abs(r.vega) / maxVega) * 50}%`, [r.vega >= 0 ? "left" : "right"]: "50%" }} />
               </span>] })),
             { key: "total", strong: true, cells: ["合计", "", fmt(sumOf("vega"), 0), fmt(sumOf("weighted"), 0), fmt(sumOf("gamma"), 0), fmt(sumOf("theta"), 0), sumOf("n"), "", ""] }]} />
-          <Note>Vega 是只把这一个期限点的 σ 抬 1% 的损益;到期日夹在两点之间的头寸,按曲线插值分给两边。笔数、Gamma 和 Theta 按到期日归到所在的一段。</Note>
-          {late && nodes.length > 1 && <Note>{nodes[nodes.length - 1].label} 以后到期的头寸沿用最后一段的远期方差率,所以会在 {nodes[nodes.length - 2].label} 上出现反方向的 Vega。</Note>}
+          <Note>{s.vol === "trade" ? "估值用各笔成交 σ,曲线只决定每笔 Vega 分到哪几个期限点。" : "Vega 是只把这一个期限点的 σ 抬 1% 的损益;夹在两点之间到期的头寸,按曲线插值分给两边。"}折 3M 是每笔按自己的天数乘 √(91 ÷ 天数);笔数、Gamma 和 Theta 按到期日归段。</Note>
+          {off && <Note>合计和整本平移 1% 的 Vega({fmt(base.vega, 0)})不同:期限点抬 1%,中间日子的 σ 因周末权重和曲线斜率不一定正好动 1%。</Note>}
+          {late && <Note>{nodes.length > 1 ? `${nodes[nodes.length - 1].label} 以后到期的头寸沿用最后一段的远期方差率,所以会在 ${nodes[nodes.length - 2].label} 上出现反方向的 Vega。` : `只填了 ${nodes[0].label} 一个期限点,更晚到期的头寸 Vega 也全部记在这里。`}</Note>}
         </Card>
 
         <Card title="按即期重估" actions={<CopyBtn text={tsvSpot}>复制到 Excel</CopyBtn>}>

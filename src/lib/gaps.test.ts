@@ -77,6 +77,13 @@ describe("结构、策略、头寸、障碍", () => {
   const m = { S: 7.2, rd: 0.02, rf: 0.01, T: 1, sigma: 0.06, vol: () => 0.06 }, F = fwd(7.2, 0.02, 0.01, 1);
   it("保护价比远期差 0.5% 也不接受:零成本做不出来", () => { expect(buildStructure("range", "buy", m, 0.995 * F)).toBe("side"); expect(buildStructure("range", "sell", m, 1.005 * F)).toBe("side"); });
   it("损益恰好在行权价处为零:合成远期的平衡点就是远期", () => { const be = payoffStats([{ cp: "call", K: F, qty: 1, sigma: 0.06 }, { cp: "put", K: F, qty: -1, sigma: 0.06 }], { S: 7.2, rd: 0.02, rf: 0.01, T: 1 }).breakevens; expect(be).toHaveLength(1); near(be[0], 7.2 * Math.exp(0.01), 1e-9); });
+  it("买卖同一张香草:损益恒为零,没有平衡点;中间一段恰好为零时,报这一段的两头", () => {
+    const m0 = { S: 7.2, rd: 0, rf: 0, T: 1 }, leg = (cp: "call" | "put", K: number, qty: number, sigma = 0.06) => ({ cp, K, qty, sigma });
+    expect(payoffStats([leg("call", 7.2, 1), leg("call", 7.2, -1)], m0)).toEqual({ breakevens: [], maxGain: 0, maxLoss: 0 });
+    const K = strikeFromDelta("put", 0.25, 7.2, 0, 0, 0.06, 1, "forward"), up = (7.2 * 7.2) / K; // 对数对称、零利率:两条腿不等价,用数量配平到零成本
+    const q = gkPrice("call", { ...m0, K: up, sigma: 0.06 }) / gkPrice("put", { ...m0, K, sigma: 0.06 }), s = payoffStats([leg("call", up, 1), leg("put", K, -q)], m0);
+    expect(s.breakevens).toHaveLength(2); near(s.breakevens[0], K, 1e-12); near(s.breakevens[1], up, 1e-12);
+  });
   it("恰好 7 天算 1 周内;缺名义的记录读不进来", () => {
     const p: Position = { id: "a", ts: 0, pair: "USDCNY", side: "buy", cp: "call", K: 7.2, sigma: 0.06, notional: 1e6, expiry: "2027-01-01", note: "" }, now = parseIso("2026-12-25");
     expect(bucketRisk(valueBook([p], { ...m, pair: "USDCNY" }, now)).map((b) => b.n)).toEqual([1, 0, 0, 0, 0, 0]);

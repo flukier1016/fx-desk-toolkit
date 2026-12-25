@@ -116,8 +116,10 @@ def knock_out(cp, ud, S, K, B, rd, rf, s, T):
     return exp(-rd * T) * quad(lambda x: w * (S * exp(x) - K) * dens(x), pts)
 
 
-def discrete_knock_out(cp, ud, S, K, B, rd, rf, s, T, m, nseg=60, ng=16):
-    """m 次等间隔观察的敲出价(双精度,网格加密后稳定到 1e-14)"""
+def discrete(cp, ud, S, K, B, rd, rf, s, T, m, ng=16):
+    """m 次等间隔观察,最后一次在到期日:没越界的那部分密度逐次往前推(双精度,网格再密一倍结果差不到 1e-12)。
+    返回 敲出价、每次都没越界到期付 1、第一次观察到越界当时付 1"""
+    nseg = max(12, math.ceil(4 * math.sqrt(m)))
     dt = T / m
     nu, v, b, k = (rd - rf - s * s / 2) * dt, s * math.sqrt(dt), math.log(B / S), math.log(K / S)
     w = 1 if cp == "call" else -1
@@ -133,11 +135,15 @@ def discrete_knock_out(cp, ud, S, K, B, rd, rf, s, T, m, nseg=60, ng=16):
             xs.append((r - l) / 2 * gx + (l + r) / 2)
             ws.append((r - l) / 2 * gw)
     x, wt = np.concatenate(xs), np.concatenate(ws)
-    kern = lambda y: np.exp(-0.5 * ((x[None] - y[:, None] - nu) / v) ** 2) / (v * math.sqrt(2 * math.pi)) * wt  # noqa: E731
-    val, step = np.maximum(w * (S * np.exp(x) - K), 0.0), kern(x)
+    dens = lambda y: np.exp(-0.5 * ((y - nu) / v) ** 2) / (v * math.sqrt(2 * math.pi))  # noqa: E731
+    p, step = dens(x), dens(x[:, None] - x[None]) * wt if m > 1 else None
+    alive = [1.0, float(p @ wt)]
     for _ in range(m - 1):
-        val = step @ val
-    return math.exp(-rd * T) * float((kern(np.array([0.0])) @ val)[0])
+        p = step @ p
+        alive.append(float(p @ wt))
+    df = lambda j: math.exp(-rd * dt * j)  # noqa: E731
+    return (df(m) * float(np.sum(np.maximum(w * (S * np.exp(x) - K), 0.0) * p * wt)), df(m) * alive[m],
+            sum(df(j) * (alive[j - 1] - alive[j]) for j in range(1, m + 1)))
 
 
 # ── delta 反解与 SABR ───────────────────────────────────────────────────────
@@ -190,7 +196,7 @@ MKT = {
 
 def main():
     pick = lambda m, *k: [m[x] for x in k]  # noqa: E731
-    out = dict(vanilla=[], digital=[], touch=[], dnt=[], barrier=[], discrete=[], strike=[], sabr=[], smileDigital=[])
+    out = dict(vanilla=[], digital=[], touch=[], dnt=[], barrier=[], discrete=[], watched=[], strike=[], sabr=[], smileDigital=[])
     for name, m in MKT.items():
         for cp in ("call", "put"):
             out["vanilla"].append(dict(name=name, cp=cp, mkt=m, ref=vanilla_row(cp, m)))
@@ -220,7 +226,15 @@ def main():
                                               K=strike(cp, delta, conv, *pick(m, "S", "rd", "rf", "sigma", "T"))))
     for B in range(85, 100):  # Broadie-Glasserman-Kou (1997) 表 1 的参数
         out["discrete"].append(dict(cp="call", ud="down", obs=50, B=B, mkt=dict(S=100, K=100, rd=0.10, rf=0.0, sigma=0.30, T=0.2),
-                                    ko=discrete_knock_out("call", "down", 100, 100, B, 0.10, 0.0, 0.30, 0.2, 50)))
+                                    ko=discrete("call", "down", 100, 100, B, 0.10, 0.0, 0.30, 0.2, 50)[0]))
+    for name in ("USDCNY 3M", "USDJPY 2Y"):  # 四种方向、行权价在障碍内外,从只看一次到每周看:[市场, 看涨看跌, 方向, 次数, K, B, 敲出价, 不触碰, 触碰即付]
+        m = MKT[name]
+        for obs in (1, 2, 3, 6, 13, 52):
+            for ud, sgn in (("down", -1), ("up", 1)):
+                for zb, zk in ((0.5, 0.2), (0.5, 1.5), (1.2, 0.2), (1.2, 1.5)):
+                    B, K = (float("%.6g" % (m["S"] * math.exp(sgn * z * m["sigma"] * math.sqrt(m["T"])))) for z in (zb, zk))
+                    for cp in ("call", "put"):
+                        out["watched"].append([name, cp, ud, obs, K, B, *discrete(cp, ud, m["S"], K, B, *pick(m, "rd", "rf", "sigma", "T"), obs)])
     for args in [(100, 80, 1, 0.2, 1, -0.4, 0.5), (100, 100, 1, 0.2, 1, -0.4, 0.5), (100, 130, 1, 0.2, 1, -0.4, 0.5),
                  (7.157, 7.4, 0.25, 0.055, 1, 0.24, 1.6), (150, 120, 2, 0.11, 1, -0.6, 0.6), (1.1, 1.1000001, 0.5, 0.08, 1, 0.1, 0.9),
                  (0.03, 0.025, 5, 0.03, 0.5, -0.3, 0.4), (0.03, 0.045, 5, 0.008, 0, 0.2, 0.35), (100, 60, 3, 0.25, 1, 0.9, 0.8)]:

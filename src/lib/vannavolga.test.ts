@@ -3,7 +3,7 @@
 import { describe, it, expect } from "vitest";
 import fx from "./vannavolga.fixture.json";
 import { fwd, gk, gkPrice, vanna, volga, type CP } from "./gk";
-import { barrierGreeks, barrierPrice, bgkAdjustedBarrier, type InOut, type UpDown } from "./barrier";
+import { barrierGreeks, barrierPrice, watched, type InOut, type UpDown } from "./barrier";
 import { noTouch, oneTouch } from "./digital";
 import { sabrVol } from "./sabr";
 import { buildSmile, pairSmile } from "./surface";
@@ -33,11 +33,11 @@ describe("40 位精度另算一遍", () => {
     }
     return got.length;
   };
-  it("单边、双边不触碰,付本币或外币", () => {
-    expect(check("nt", ({ vv }, r) => vv.noTouch(r.H!, r.ccy as Ccy)) + check("dnt", ({ vv }, r) => vv.doubleNoTouch(r.L!, r.U!, r.ccy as Ccy))).toBe(64);
+  it("单边(连续或离散监控)、双边不触碰,付本币或外币", () => {
+    expect(check("nt", ({ vv }, r) => vv.noTouch(r.H!, r.ccy as Ccy, r.obs || undefined)) + check("dnt", ({ vv }, r) => vv.doubleNoTouch(r.L!, r.U!, r.ccy as Ccy))).toBe(80);
   });
   it("敲出与敲入,连续或离散监控", () => {
-    expect(check("ko", ({ vv }, r) => vv.barrier(r.cp as CP, r.ud as UpDown, "out", { K: r.K!, B: r.B! }, r.obs || undefined))).toBe(128);
+    expect(check("ko", ({ vv }, r) => vv.barrier(r.cp as CP, r.ud as UpDown, "out", { K: r.K!, B: r.B! }, r.obs || undefined))).toBe(192);
     for (const r of rows.filter((x) => x.kind === "ko")) {
       const { vv, S } = books[r.m], ki = vv.barrier(r.cp as CP, r.ud as UpDown, "in", { K: r.K!, B: r.B! }, r.obs || undefined);
       near(ki.price / S, (r.vanilla! - r.price) / S, 1e-6, JSON.stringify(r));
@@ -109,11 +109,12 @@ describe("恒等式", () => {
     }
     expect(onEdge).toBeGreaterThan(20); // 这组参数确实碰到了边界
   });
-  it("返还金:敲出时按触碰即付算,敲入时按不触碰算;离散监控用平移后的障碍", () => {
-    for (const s of SETS) for (const ud of UDS) for (const obs of [undefined, 20]) {
+  it("返还金:敲出时按触碰即付算,敲入时按不触碰算;离散监控的触碰、不触碰也按同样的次数看", () => {
+    for (const s of SETS) for (const ud of UDS) for (const obs of [undefined, 1, 20]) {
       const K = s.at(0), B = s.at(ud === "up" ? 1 : -1), R = 0.02 * s.S, px = (io: InOut, rebate: number) => s.vv.barrier("call", ud, io, { K, B, rebate }, obs).price;
-      const Be = obs ? bgkAdjustedBarrier(B, s.S, s.sigma, s.T, obs) : B;
-      near(px("out", R) - px("out", 0), R * s.vv.oneTouch(Be, "hit").price, 1e-13 * s.S); near(px("in", R) - px("in", 0), R * s.vv.noTouch(Be).price, 1e-13 * s.S);
+      near(px("out", R) - px("out", 0), R * s.vv.oneTouch(B, "hit", "dom", obs).price, 1e-13 * s.S); near(px("in", R) - px("in", 0), R * s.vv.noTouch(B, "dom", obs).price, 1e-13 * s.S);
+      near(s.vv.oneTouch(B, "expiry", "dom", obs).price + s.vv.noTouch(B, "dom", obs).price, Math.exp(-s.rd * s.T), 1e-13);
+      if (obs) near(s.vv.oneTouch(B, "hit", "dom", obs).flat, watched("call", ud, { ...s, K, B }, obs).hit, 1e-14); // 理论价就是离散监控的触碰即付
     }
   });
   it("三只对冲香草的 vega、vanna、volga 加起来等于合约的(连同返还金);平值香草只需要它自己", () => {
@@ -243,8 +244,18 @@ describe("极限", () => {
     for (const s of SETS) for (const ud of UDS) {
       const c = { K: s.at(0), B: s.at(ud === "up" ? 1.2 : -1.2) }, lim = s.vv.barrier("call", ud, "out", c).price, gap = [50, 5000, 5e8].map((n) => Math.abs(s.vv.barrier("call", ud, "out", c, n).price - lim) / s.S);
       expect(gap[1]).toBeLessThan(gap[0]); expect(gap[2]).toBeLessThan(1e-6);
-      near(s.vv.barrier("call", ud, "out", c, 50).weight, noTouch(s.S, bgkAdjustedBarrier(c.B, s.S, s.sigma, s.T, 50), s.rd, s.rf, s.sigma, s.T) * Math.exp(s.rd * s.T), 1e-14);
+      near(s.vv.barrier("call", ud, "out", c, 5e8).weight, s.vv.barrier("call", ud, "out", c).weight, 1e-4);
     }
+  });
+  it("离散监控:只看一次就是微笑上的欧式价;观察日一层套一层地加密,敲出只会更便宜", () => {
+    for (const s of [...SETS, ...WIDE]) each(s, (cp, ud, K, B) => {
+      const px = (n: number) => s.vv.barrier(cp, ud, "out", { K, B }, n).price / s.S, up = ud === "up", h = B * 1e-5;
+      const below = (s.van("put", B + h) - s.van("put", B - h)) / (2 * h), df = Math.exp(-s.rd * s.T), safe = up ? below : df - below; // 到期落在安全一侧的概率 × 贴现,由看跌价差得到
+      const g = Math.max(cp === "call" ? B - K : K - B, 0), all = s.van(cp, K), at = s.van(cp, B); // g:障碍处的赔付
+      const want = up === (cp === "call") ? (g ? all - at - g * (df - safe) : 0) : g ? at + g * safe : all;
+      near(px(1), want / s.S, 1e-8, `${s.S} ${cp} ${ud} K${K} B${B}`);
+      if (!s.vv.wide) [2, 4, 8, 16, 32, 64].reduce((last, n) => { const p = px(n); expect(p, `${s.S} ${cp} ${ud} K${K} B${B} 看 ${n} 次`).toBeLessThanOrEqual(last + 3e-5); return p; }, px(1));
+    });
   });
 });
 

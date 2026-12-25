@@ -5,7 +5,7 @@ import { describe, it, expect } from "vitest";
 import fx from "./reference.fixture.json";
 import { fwd, gk, vanna, volga, impliedVol, strikeFromDelta, type CP, type DeltaConv, type GKInputs } from "./gk";
 import { cashDigital, assetDigital, smileDigital, oneTouch, noTouch, doubleNoTouch } from "./digital";
-import { knockIn, knockOut, barrierPrice, bgkAdjustedBarrier, type UpDown } from "./barrier";
+import { knockIn, knockOut, barrierPrice, bgkAdjustedBarrier, watched, type UpDown } from "./barrier";
 import { sabrVol } from "./sabr";
 
 const close = (got: number, ref: number, scale: number, what: string, tol = 1e-12) =>
@@ -64,6 +64,20 @@ describe("障碍:带吸收边界的密度积分对拍", () => {
       close(knockOut(cp, ud, { ...c, rebate: 1 }) - knockOut(cp, ud, c), r.koRebate1, S, `${w} KO rebate`);
       close(knockIn(cp, ud, { ...c, rebate: 1 }) - knockIn(cp, ud, c), r.kiRebate1, S, `${w} KI rebate`);
     }
+  });
+  it("离散监控 vs 逐次积分:四种方向、行权价在障碍内外、从只看一次到每周看", () => {
+    /** 障碍离现价 1 个观察间隔以外的允许误差:[敲出价(现价的 bp), 不触碰与触碰即付(赔付的 %)];近于 1 个间隔的页面有提示 */
+    const tol: Record<number, [number, number]> = { 1: [1e-8, 1e-10], 2: [3.5, 0.3], 3: [2, 0.16], 6: [2, 0.12], 13: [2, 0.06], 52: [0.1, 0.005] };
+    const worst = { now: 0, shift: 0 }, seen = new Set<string>();
+    for (const [name, cp, ud, obs, K, B, ko, stay, hit] of fx.watched as unknown as [string, CP, UpDown, number, number, number, number, number, number][]) {
+      const m = { ...fx.vanilla.find((r) => r.name === name)!.mkt, K, B }, x = watched(cp, ud, m, obs), what = `${name} ${cp} ${ud} 看 ${obs} 次 K${K} B${B}`;
+      const near = obs > 1 && Math.abs(Math.log(B / m.S)) < m.sigma * Math.sqrt(m.T / obs), [bp, pct] = near ? [30, 1.2] : tol[obs], err = (Math.abs(x.out - ko) / m.S) * 1e4;
+      expect(err, `${what} 敲出`).toBeLessThan(bp); expect(Math.abs(x.stay - stay) * 100, `${what} 不触碰`).toBeLessThan(pct); expect(Math.abs(x.hit - hit) * 100, `${what} 触碰即付`).toBeLessThan(pct);
+      if (near) continue;
+      seen.add(`${cp} ${ud} ${ko > 1e-12} ${K > B}`); worst.now = Math.max(worst.now, err);
+      worst.shift = Math.max(worst.shift, (Math.abs(knockOut(cp, ud, { ...m, B: bgkAdjustedBarrier(B, m.S, m.sigma, m.T, obs) }) - ko) / m.S) * 1e4);
+    }
+    expect(seen.size).toBe(8); expect(worst.shift).toBeGreaterThan(100); expect(worst.now).toBeLessThan(3); // 只移障碍会差一百多个基点
   });
   it("BGK 修正 vs 50 次观察的逐日积分:障碍离现价 1.5 个 σ√Δt 以外误差 < 0.1%", () => {
     for (const { cp, ud, obs, B, mkt, ko } of fx.discrete) {

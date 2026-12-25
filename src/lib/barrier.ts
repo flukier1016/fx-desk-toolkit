@@ -1,11 +1,11 @@
-/** 障碍期权(连续监控闭式解, 反射/镜像法)+ BGK 离散监控修正
+/** 障碍期权(连续监控闭式解, 反射/镜像法)+ 离散监控(BGK 平移,再补一阶)
  *  与《完整版》§14 一致:敲出 = 香草 − (B/S)^{2λ−2}·镜像香草 ; in–out 平价 ; BGK 平移。
  *  实现采用 Reiner–Rubinstein 标准分解(A/B/C/D 块 + rebate 的 E/F 块),支持 8 种(上下 × 敲入/敲出 × call/put)。
  *  敲入和敲出各走各的分解,不互相用平价倒推;否则“KI+KO=香草”只是恒真式,查不出错。
  */
 import { expPhi } from "./norm";
 import { gk, gkPrice, fwd, type CP } from "./gk";
-import { oneTouch, noTouch } from "./digital";
+import { cashDigital, oneTouch, noTouch, type PayCcy } from "./digital";
 
 export type InOut = "out" | "in";
 export type UpDown = "down" | "up";
@@ -77,41 +77,71 @@ export function knockOut(cp: CP, ud: UpDown, c: BarrierCtx): number {
 /** −ζ(1/2)/√(2π):BGK 修正常数 */
 export const BGK_BETA = 0.5825971579390106;
 
+const bgkFactor = (sigma: number, T: number, m: number) => Math.exp(BGK_BETA * sigma * Math.sqrt(T / Math.max(m, 1)));
 /** BGK 离散监控修正:把 B 沿“远离现价”方向平移 exp(±0.5826·σ√Δt) */
-export function bgkAdjustedBarrier(B: number, S: number, sigma: number, T: number, mObs: number): number {
-  const shift = Math.exp(BGK_BETA * sigma * Math.sqrt(T / Math.max(mObs, 1)));
-  return B < S ? B / shift : B * shift;
+export const bgkAdjustedBarrier = (B: number, S: number, sigma: number, T: number, mObs: number): number =>
+  B < S ? B / bgkFactor(sigma, T, mObs) : B * bgkFactor(sigma, T, mObs);
+
+/** 欧式价格的两个零件:香草和到期数字 */
+export interface Book { van: (cp: CP, K: number) => number; dig: (cp: CP, K: number, ccy: PayCcy) => number }
+/** 向下障碍的看涨、向上障碍的看跌是普通敲出(障碍在虚值一侧),另外两种是反向敲出 */
+const regular = (cp: CP, ud: UpDown) => (cp === "call") === (ud === "down");
+/** 敲出期权的到期支付,只算障碍安全一侧,拆成香草和到期数字 */
+export function payoffAtExpiry(b: Book, cp: CP, ud: UpDown, K: number, B: number): number {
+  const beyond = cp === "call" ? K >= B : K <= B, gap = Math.abs(B - K); // 行权价在障碍的实值一侧
+  if (regular(cp, ud)) return beyond ? b.van(cp, K) : b.van(cp, B) + gap * b.dig(cp, B, "dom");
+  return beyond ? 0 : b.van(cp, K) - b.van(cp, B) - gap * b.dig(cp, B, "dom");
+}
+
+/** 离散监控的零件:stay 每次观察都没越界、到期付 1;hit 第一次观察到越界当时付 1;out 敲出价,不含返还金;before 到期那一眼之前都没越界的概率 */
+export interface Watched { stay: number; hit: number; out: number; before: number }
+/** 每隔 Δt = T/m 看一次,最后一次在到期日。BGK:障碍外移到 H,再按连续监控算。这样还差一阶,差在时间上:
+ *  第一次观察到越界,平均比连续路径碰到 H 晚 Δt/4(Howison–Steinberg 2007,4.2 节给返还金推出的是同一个 1/4),
+ *  所以“每次都没越界”相当于到 T + Δt/4 没碰过 H。反向敲出在障碍处还有赔付,只移障碍会多算不少:看 3 次、障碍在一个 σ√T 处的看涨贵 18%,
+ *  补上这一阶差 1%。只看一次就是到期看一眼,有闭式解。障碍的方向由 ud 定,S 可以落在 B 与 H 之间(差分要用) */
+export function watched(cp: CP, ud: UpDown, { S, K, B, rd, rf, sigma, T }: BarrierCtx, m: number): Watched {
+  const once = m <= 1, dt = T / Math.max(m, 1), g = bgkFactor(sigma, T, m), H = ud === "down" ? B / g : B * g;
+  if (!once && touched(ud, S, H)) return { stay: 0, hit: 1, out: 0, before: 0 };
+  const at = { S, K: B, rd, rf, sigma, T }, clear = (t: number) => noTouch(S, H, rd, rf, sigma, t) * Math.exp(rd * t), df = Math.exp(-rd * T);
+  const stay = once ? cashDigital(ud === "down" ? "call" : "put", at) : df * clear(T + dt / 4), whole = once ? df : df * clear(T);
+  const parts: Book = {
+    van: (x, k) => (once ? gkPrice(x, { ...at, K: k }) : knockOut(x, ud, { ...at, K: k, B: H })),
+    dig: () => (regular(cp, ud) ? stay : whole - stay),
+  };
+  return {
+    stay, out: Math.max(payoffAtExpiry(parts, cp, ud, K, B), 0), before: once ? 1 : clear(T - 0.75 * dt),
+    hit: once ? df - stay : oneTouch(S, H, rd, rf, sigma, T + dt / 4, "hit") * Math.exp((-rd * dt) / 4),
+  };
+}
+/** 离散监控的价格。敲入 = 香草 − 敲出 */
+export function discretePrice(cp: CP, ud: UpDown, io: InOut, c: BarrierCtx, m: number): number {
+  const w = watched(cp, ud, c, m), rebate = c.rebate ?? 0;
+  return io === "out" ? w.out + rebate * w.hit : Math.max(gkPrice(cp, c) - w.out, 0) + rebate * w.stay;
 }
 
 export function barrierPrice(
   cp: CP, ud: UpDown, io: InOut, c: BarrierCtx,
-  discreteObs?: number, // 传入观察次数则做 BGK 修正
+  discreteObs?: number, // 传入观察次数则按离散监控算
 ): number {
-  const B = discreteObs && discreteObs > 0 && !touched(ud, c.S, c.B)
-    ? bgkAdjustedBarrier(c.B, c.S, c.sigma, c.T, discreteObs)
-    : c.B;
-  const cc = { ...c, B };
-  return io === "in" ? knockIn(cp, ud, cc) : knockOut(cp, ud, cc);
+  if (discreteObs && discreteObs > 0 && !missing(c) && !touched(ud, c.S, c.B) && c.sigma * Math.sqrt(c.T) > 0) return discretePrice(cp, ud, io, c, discreteObs);
+  return io === "in" ? knockIn(cp, ud, c) : knockOut(cp, ud, c);
 }
 
 export interface BarrierGreeks { price: number; delta: number; gamma: number; vegaPct: number; }
 
-/** 差分希腊字母。即期步长取 S 的万分之一,低波动短期限时不超过一个标准差的 2%;差分点越过障碍会把“已敲出”的价格混进来,
- *  离障碍太近时步长缩到距离的一半 */
+/** 差分希腊字母。即期步长取 S 的万分之一,不超过一个标准差的 2%,也不超过漂移与波动相当的那段距离 σ²/|rd−rf| 的 0.5%(利差比波动率大得多时,
+ *  障碍附近的价格就在这么窄的一段里变完);差分点越过障碍会把“已敲出”的价格混进来,离障碍太近时步长缩到距离的一半 */
 export function barrierGreeks(cp: CP, ud: UpDown, io: InOut, c: BarrierCtx, discreteObs?: number): BarrierGreeks {
   if (touched(ud, c.S, c.B)) { // 已经触碰:敲出不再有风险,敲入就是香草
     const g = gk(cp, c), live = io === "in" ? 1 : 0;
     return { price: barrierPrice(cp, ud, io, c), delta: live * g.deltaSpot, gamma: live && g.gamma, vegaPct: live * g.vegaPct };
   }
-  const f = (S: number, sigma = c.sigma) => {
-    // 离散监控的障碍平移只跟初始现价的方向有关,差分时不能让它随 S 换边
-    const B = discreteObs ? bgkAdjustedBarrier(c.B, c.S, sigma, c.T, discreteObs) : c.B;
-    return barrierPrice(cp, ud, io, { ...c, S, sigma, B });
-  };
+  const f = (S: number, sigma = c.sigma) => (discreteObs && c.sigma * Math.sqrt(c.T) > 0 ? discretePrice : barrierPrice)(cp, ud, io, { ...c, S, sigma }, discreteObs!);
   const eff = discreteObs ? bgkAdjustedBarrier(c.B, c.S, c.sigma, c.T, discreteObs) : c.B;
   const gap = Math.abs(eff - c.S);
   const sd = c.S * c.sigma * Math.sqrt(c.T);
-  const h = Math.min(c.S * 1e-4, sd > 0 ? 0.02 * sd : Infinity, gap > 0 ? gap / 2 : Infinity), dv = Math.min(1e-4, c.sigma / 2);
+  const drift = (0.005 * c.S * c.sigma * c.sigma) / Math.abs(c.rd - c.rf); // 利差为零时是无穷大,不起作用
+  const h = Math.min(c.S * 1e-4, sd > 0 ? 0.02 * sd : Infinity, sd > 0 ? drift : Infinity, gap > 0 ? gap / 2 : Infinity), dv = Math.min(1e-4, c.sigma / 2);
   const p0 = f(c.S), up = f(c.S + h), dn = f(c.S - h);
   return {
     price: p0, delta: (up - dn) / (2 * h), gamma: h < 2e-7 * c.S ? NaN : (up - 2 * p0 + dn) / (h * h), // 几乎贴在障碍上:二阶差分只剩舍入噪声,不给数

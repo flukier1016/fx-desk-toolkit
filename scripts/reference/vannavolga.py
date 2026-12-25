@@ -2,7 +2,7 @@
 """vanna-volga 的参考值,写进 src/lib/vannavolga.fixture.json。两部分,都不看 src/lib 的代码:
 
   exact   同一套拼法用 mpmath 40 位精度重算:希腊字母对即期和波动率直接求导,三元方程组用矩阵解,
-          敲出价由反射原理对终值区间积分,双边不触碰用特征函数展开。
+          敲出价由反射原理对终值区间积分,双边不触碰用特征函数展开;离散监控的那一阶修正也按终值区间另写。
   models  两个完整模型的价格,量 vanna-volga 离“真实”有多远。Heston 用 QuantLib 的二维有限差分,
           局部波动率由同一个 Heston 按 Dupire 公式推出、再解一维有限差分。两个模型的香草价相同,
           障碍价却不同:一个把微笑全归给随机波动率,一个全归给即期水平,市场价通常落在两者之间。
@@ -50,23 +50,52 @@ class Exact:
         d2 = log(S / K) / v + (self.rd - self.rf) * self.T / v - v / 2
         return exp(-self.rd * self.T) * N(w * d2) if ccy == "dom" else S * exp(-self.rf * self.T) * N(w * (d2 + v))
 
-    def region(self, a, k, lo, hi, ud, B, S, s):
-        """E[(a·S_T + k)·1(lo<S_T<hi)·1(没碰过 B)] 的现值,反射原理"""
-        nu, v, b = self.rd - self.rf - s * s / 2, s * sqrt(self.T), log(B / S)
+    def region(self, a, k, lo, hi, ud, B, S, s, T=None):
+        """E[(a·S_T + k)·1(lo<S_T<hi)·1(没碰过 B)] 的现值,反射原理;B 为空就是没有障碍"""
+        T = T or self.T
+        nu, v = self.rd - self.rf - s * s / 2, s * sqrt(T)
         lo, hi = log(lo / S) if lo else -inf, log(hi / S) if hi else inf
-        lo, hi = (max(lo, b), hi) if ud == "down" else (lo, min(hi, b))
+        if B:
+            b = log(B / S)
+            lo, hi = (max(lo, b), hi) if ud == "down" else (lo, min(hi, b))
         if lo >= hi:
             return mpf(0)
         cdf = lambda z, m: mpf(0) if z == -inf else mpf(1) if z == inf else N((z - m) / v)  # noqa: E731
         part = lambda m: a * S * exp(m + v * v / 2) * (cdf(hi, m + v * v) - cdf(lo, m + v * v)) + k * (cdf(hi, m) - cdf(lo, m))  # noqa: E731
-        m = nu * self.T
-        return exp(-self.rd * self.T) * (part(m) - exp(2 * nu * b / (s * s)) * part(m + 2 * b))
+        m = nu * T
+        return exp(-self.rd * T) * (part(m) - (exp(2 * nu * b / (s * s)) * part(m + 2 * b) if B else 0))
 
     def knock_out(self, cp, ud, K, B, S, s):
         return self.region(1, -K, K, None, ud, B, S, s) if cp == "call" else self.region(-1, K, None, K, ud, B, S, s)
 
     def no_touch(self, ud, B, ccy, S, s):
         return self.region(0, 1, None, None, ud, B, S, s) if ccy == "dom" else self.region(1, 0, None, None, ud, B, S, s)
+
+    # 离散监控:每隔 Δt 看一次,最后一次在到期日。障碍外移到 H,“每次都没越界”按到 T + Δt/4 没碰过 H 计
+    def moved(self, ud, B, obs, s):
+        return B * exp((1 if ud == "up" else -1) * BGK * s * sqrt(self.T / obs))
+
+    def clear(self, ud, B, obs, S, s, quarters):
+        """到 T + Δt·quarters/4 没碰过 H 的概率"""
+        T = self.T * (1 + mpf(quarters) / (4 * obs))
+        return self.region(0, 1, None, None, ud, self.moved(ud, B, obs, s), S, s, T) * exp(self.rd * T)
+
+    def stay(self, ud, B, obs, S, s):
+        """每次都没越界、到期付 1"""
+        safe = (B, None) if ud == "down" else (None, B)
+        return self.region(0, 1, *safe, ud, None, S, s) if obs == 1 else self.df["dom"] * self.clear(ud, B, obs, S, s, 1)
+
+    def watched(self, cp, ud, K, B, obs, S, s):
+        """敲出价。安全一侧照常赔付;B 到 H 之间停在障碍处的赔付 g;g 这一块再扣掉“过了 T、不到 T + Δt/4 才碰到”的"""
+        w, H = 1 if cp == "call" else -1, None if obs == 1 else self.moved(ud, B, obs, s)
+        lo, hi = (K, None) if cp == "call" else (None, K)
+        lo, hi = (max(lo or B, B), hi) if ud == "down" else (lo, min(hi or B, B))
+        safe = self.region(w, -w * K, lo, hi, ud, H, S, s) if not (lo and hi and lo >= hi) else mpf(0)
+        g = max(w * (B - K), 0)
+        if obs == 1 or g == 0:  # 障碍处没有赔付时,B 到 H 之间也要按香草的赔付算
+            return safe if obs == 1 else self.knock_out(cp, ud, K, H, S, s) if safe else mpf(0)
+        band = self.region(0, 1, *((H, B) if ud == "down" else (B, H)), ud, H, S, s)
+        return safe + g * (band - self.df["dom"] * (self.clear(ud, B, obs, S, s, 0) - self.clear(ud, B, obs, S, s, 1)))
 
     def no_touch2(self, L, U, ccy, S, s):
         nu, Z, x = self.rd - self.rf + (s * s / 2 if ccy == "for" else -s * s / 2), log(U / L), log(S / L)
@@ -114,13 +143,17 @@ class Exact:
         move = min(max(0, *(-x["price"] for x in legs)), *(x["end"] - x["price"] for x in legs)) if len(legs) > 1 else 0
         return [dict({k: v for k, v in x.items() if k != "end"}, price=max(min(x["price"] + move, x["end"]), mpf(0))) for x in legs]
 
-    def stay(self, ud, B):
-        return self.no_touch(ud, B, "dom", self.S, self.atm) / self.df["dom"]
+    def weight(self, ud, B, obs):
+        """全程没碰到障碍的概率;离散监控时不算到期那一眼"""
+        if not obs:
+            return self.no_touch(ud, B, "dom", self.S, self.atm) / self.df["dom"]
+        return mpf(1) if obs == 1 else self.clear(ud, B, obs, self.S, self.atm, -3)
 
-    def price_no_touch(self, H, ccy):
+    def price_no_touch(self, H, ccy, obs=0):
         H = mpf(H)
         ud, cp = ("up", "put") if H > self.S else ("down", "call")
-        return self.bounded(self.corrected(lambda S, s: self.no_touch(ud, H, ccy, S, s), lambda S, s: self.dig(cp, H, ccy, S, s), self.sdig(cp, H, ccy), self.stay(ud, H), self.keep(ud)))[0]
+        flat = (lambda S, s: self.stay(ud, H, obs, S, s)) if obs else (lambda S, s: self.no_touch(ud, H, ccy, S, s))
+        return self.bounded(self.corrected(flat, lambda S, s: self.dig(cp, H, ccy, S, s), self.sdig(cp, H, ccy), self.weight(ud, H, obs), self.keep(ud)))[0]
 
     def price_no_touch2(self, L, U, ccy):
         """双边:另外夹在两个单边给出的上下限之间,P(都没碰) ≥ 1 − P(碰下边) − P(碰上边)"""
@@ -131,24 +164,23 @@ class Exact:
         a, b = (self.price_no_touch(H, ccy)["price"] for H in (L, U))
         return dict(x, price=min(max(x["price"], a + b - self.df[ccy]), a, b))
 
-    def knock_out_raw(self, cp, ud, K, at):
+    def knock_out_raw(self, cp, ud, K, B, obs):
         inside = (cp == "call") == (ud == "down")  # 普通敲出:障碍在虚值一侧
-        beyond = K >= at(self.atm) if cp == "call" else K <= at(self.atm)
+        beyond = K >= B if cp == "call" else K <= B
 
-        def end(van, dig, b):
-            tail = van(cp, b) + abs(b - K) * dig(cp, b)
+        def end(van, dig):
+            tail = van(cp, B) + abs(B - K) * dig(cp, B)
             return (van(cp, K) if beyond else tail) if inside else (mpf(0) if beyond else van(cp, K) - tail)
 
-        ko = lambda S, s: self.knock_out(cp, ud, K, at(s), S, s)  # noqa: E731
-        r = self.corrected(ko, lambda S, s: end(lambda c, k: self.van(c, k, S, s), lambda c, k: self.dig(c, k, "dom", S, s), at(s)),
-                           end(self.svan, lambda c, k: self.sdig(c, k, "dom"), at(self.atm)), self.stay(ud, at(self.atm)), self.keep(ud))
+        ko = lambda S, s: self.watched(cp, ud, K, B, obs, S, s) if obs else self.knock_out(cp, ud, K, B, S, s)  # noqa: E731
+        r = self.corrected(ko, lambda S, s: end(lambda c, k: self.van(c, k, S, s), lambda c, k: self.dig(c, k, "dom", S, s)),
+                           end(self.svan, lambda c, k: self.sdig(c, k, "dom")), self.weight(ud, B, obs), self.keep(ud))
         return dict(r, vanilla=self.svan(cp, K), hedge=list(self.hedge(ko)))
 
     def price_knock_outs(self, ud, K, B, obs):
         """同一行权价的敲出看涨和敲出看跌"""
         K, B = mpf(K), mpf(B)
-        at = lambda s: B * exp((1 if ud == "up" else -1) * BGK * s * sqrt(self.T / obs)) if obs else B  # noqa: E731
-        return self.bounded(*(self.knock_out_raw(cp, ud, K, at) for cp in ("call", "put")))
+        return self.bounded(*(self.knock_out_raw(cp, ud, K, B, obs) for cp in ("call", "put")))
 
 
 def exact():
@@ -167,11 +199,11 @@ def exact():
         at = lambda z: short(m.S * exp(z * m.atm * sqrt(m.T)))  # noqa: E731
         markets.append(dict(name=name, **dict(zip(("S", "rd", "rf", "T", "alpha", "rho", "nu"), a)), sigma=m.atm, legs=[[x, K, s] for x, _, K, s in m.legs]))
         for ccy in ("dom", "for"):
-            for z in (-1.4, 0.35, 1.1):
-                rows.append(dict(m=i, kind="nt", ccy=ccy, H=at(z), **m.price_no_touch(at(z), ccy)))
+            for z, obs in ((-1.4, 0), (0.35, 0), (1.1, 0), *(((-1.4, 12), (1.1, 1)) if ccy == "dom" else ())):
+                rows.append(dict(m=i, kind="nt", ccy=ccy, H=at(z), obs=obs, **m.price_no_touch(at(z), ccy, obs)))
             rows.append(dict(m=i, kind="dnt", ccy=ccy, L=at(-1.2), U=at(1.5), **m.price_no_touch2(at(-1.2), at(1.5), ccy)))
         for ud, sgn in (("down", -1), ("up", 1)):
-            for zb, zk, obs in ((0.9, 1.5, 0), (0.9, 0.2, 63), (1.8, -0.5, 0), (1.8, 0.6, 12)):
+            for zb, zk, obs in ((0.9, 1.5, 0), (0.9, 0.2, 63), (1.8, -0.5, 0), (1.8, 0.6, 12), (1.1, 1.6, 3), (0.7, -0.4, 1)):
                 B, K = at(sgn * zb), at(sgn * zk)
                 for cp, r in zip(("call", "put"), m.price_knock_outs(ud, K, B, obs)):
                     rows.append(dict(m=i, kind="ko", cp=cp, ud=ud, K=K, B=B, obs=obs, **r))

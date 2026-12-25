@@ -1,10 +1,10 @@
-/** 障碍期权:8 种组合、返还金、连续或离散(BGK)监控。价格按 vanna-volga 计入微笑,希腊字母和曲线按 ATM 波动率 */
+/** 障碍期权:8 种组合、返还金、连续或离散监控。价格按 vanna-volga 计入微笑,希腊字母和曲线按 ATM 波动率 */
 import { useEffect, useMemo, useState } from "react";
 import { useMarket, usePairParam } from "../state/useMarket";
 import { isRecord, load, num, oneOf, save } from "../state/store";
 import { pairConv } from "../lib/conventions";
 import { marketErrors } from "../lib/marketState";
-import { barrierGreeks, barrierPrice, bgkAdjustedBarrier, type InOut, type UpDown } from "../lib/barrier";
+import { barrierGreeks, barrierPrice, bgkAdjustedBarrier, discretePrice, type InOut, type UpDown } from "../lib/barrier";
 import { gkPrice, type CP } from "../lib/gk";
 import { pairSmile } from "../lib/surface";
 import { vannaVolga } from "../lib/vannavolga";
@@ -63,19 +63,19 @@ export default function BarrierPricer() {
     };
   }, [ok, smile, S, K, B, rd, rf, sigma, T, rebate, cp, ud, io, obs]);
 
-  const dt = sigma * Math.sqrt(T / m), tight = mon === "discrete" && ok && Math.abs(Math.log(B / S)) < 1.5 * dt;
+  const tight = ok && obs !== undefined && obs > 1 && Math.abs(Math.log(B / S)) < sigma * Math.sqrt(T / obs); // 只看一次有闭式解,不用提示
   const name = `${ud === "down" ? "Down" : "Up"}-and-${io === "out" ? "Out" : "In"} ${cp === "call" ? "Call" : "Put"}`;
 
   const curves = useMemo(() => {
     if (!r) return null;
     const w = Math.min(0.5, Math.max(4 * sigma * Math.sqrt(T), 1.3 * Math.abs(B / S - 1), 1.3 * Math.abs(K / S - 1)));
     const xs = Array.from({ length: 161 }, (_, i) => S * (1 - w + (2 * w * i) / 160));
-    const c = { S, K, B: r.adj, rd, rf, sigma, T, rebate };
+    const c = { S, K, B, rd, rf, sigma, T, rebate };
     return {
-      bar: xs.map((x): [number, number] => [x, barrierPrice(cp, ud, io, { ...c, S: x })]),
+      bar: xs.map((x): [number, number] => [x, obs ? discretePrice(cp, ud, io, { ...c, S: x }, obs) : barrierPrice(cp, ud, io, { ...c, S: x })]), // 离散监控时越过障碍、还没到观察日的那一段也有价
       van: xs.map((x): [number, number] => [x, gkPrice(cp, { ...c, S: x })]),
     };
-  }, [r, S, K, B, rd, rf, sigma, T, rebate, cp, ud, io]);
+  }, [r, S, K, B, rd, rf, sigma, T, rebate, cp, ud, io, obs]);
 
   const px = (x: number | undefined, d = 6) => fmt(x ?? NaN, d);
   return (
@@ -105,12 +105,12 @@ export default function BarrierPricer() {
         <Row k="Delta 即期" v={fmtPct(r?.g.delta ?? NaN, 2)} />
         <Row k="Gamma" hint={`S 动 1%,delta 变 ${fmtPct(r ? r.g.gamma * S * 0.01 : NaN, 2)}`} v={px(r?.g.gamma, 4)} />
         <Row k="Vega" hint="每 1% 波动率" v={px(r?.g.vegaPct)} />
-        {mon === "discrete" && <Row k="修正后障碍" hint={`平移 ${fmtSigned(r ? (r.adj - B) * conv.pipFactor : NaN, 1)} pips`} v={px(r?.adj, prec + 1)} />}
+        {mon === "discrete" && m > 1 && <Row k="修正后障碍" hint={`平移 ${fmtSigned(r ? (r.adj - B) * conv.pipFactor : NaN, 1)} pips`} v={px(r?.adj, prec + 1)} />}
         <Row k="敲入 + 敲出" hint="应等于香草" v={`${px(r?.ki)} + ${px(r?.ko)}`} tone={r && Math.abs(r.ki + r.ko - r.vanilla) < 1e-9 * S ? "pos" : r ? "neg" : undefined} />
         <Note>价格用 vanna-volga 计入微笑,是近似价;希腊字母按 ATM 波动率算。</Note>
         <VvNote vv={r?.vv} capped={r?.capped} />
         {ok && <SmileNote smile={smile} />}
-        {tight && <p role="status" className="mt-3 text-xs text-crimson">障碍离现价不到 1.5 个观察间隔的标准差,BGK 近似在这里不可靠。</p>}
+        {tight && <p role="status" className="mt-3 text-xs text-crimson">障碍离现价不到一个观察间隔的波动,离散监控的修正在这里误差大,只作参考。</p>}
       </Card>
 
       <Card title="价格随即期变化" className="lg:col-span-2">

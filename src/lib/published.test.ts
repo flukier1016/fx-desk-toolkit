@@ -6,7 +6,7 @@ import { describe, it, expect } from "vitest";
 import fx from "./published.fixture.json";
 import { atmStrike, gk, gkPrice, strikeFromDelta, deltaIn, type CP, type DeltaConv, type GKInputs } from "./gk";
 import { cashDigital, assetDigital, oneTouch, noTouch, doubleNoTouch, type PayTiming } from "./digital";
-import { barrierPrice, type InOut, type UpDown } from "./barrier";
+import { barrierPrice, bgkAdjustedBarrier, type InOut, type UpDown } from "./barrier";
 import { sabrVol } from "./sabr";
 import { vannaVolga } from "./vannavolga";
 import { Phi } from "./norm";
@@ -35,12 +35,19 @@ describe("香草", () => {
 });
 
 describe("障碍", () => {
-  const price = (r: Row, m?: number) => barrierPrice(r.cp, r.ud, r.io, { S: r.S, K: r.K, B: r.B, rebate: r.rebate ?? 0, rd: r.rd, rf: r.rf, sigma: r.vol, T: r.T }, m);
+  const price = (r: Row, m?: number, B = r.B) => barrierPrice(r.cp, r.ud, r.io, { S: r.S, K: r.K, B, rebate: r.rebate ?? 0, rd: r.rd, rf: r.rf, sigma: r.vol, T: r.T }, m);
   it("Haug、El Babsiri–Noel、Beaglehole 共 83 个(含返还金)", () => check(rowsOf(fx.barrier), (r) => [{ got: price(r), ref: r.value, tol: r.tol }]));
   it("QuantLib 的 29 个低波动与零波动高精度值", () => check(rowsOf(fx.barrierLowVol), (r) => [{ got: price(r), ref: r.value, tol: r.tol * Math.max(1, r.value) }]));
-  it("BGK 论文四张表:连续价、修正价都对上印刷值", () => check(rowsOf(fx.bgk), (r) => [
-    { got: price(r), ref: r.continuous, tol: 5.1e-4 }, { got: price(r, r.m), ref: r.corrected, tol: 5.1e-4 },
+  it("BGK 论文四张表:连续价、障碍外移之后的价都对上印刷值", () => check(rowsOf(fx.bgk), (r) => [
+    { got: price(r), ref: r.continuous, tol: 5.1e-4 }, { got: price(r, undefined, bgkAdjustedBarrier(r.B, r.S, r.vol, r.T, r.m)), ref: r.corrected, tol: 5.1e-4 },
   ]));
+  it("同一篇论文印的准确值:表 2.6 的 9 个反向敲出对到末位(只移障碍差 0.011 到 0.037),其余在 1 个观察间隔以外差不到 0.2%", () => {
+    const rows = rowsOf(fx.bgk), up = rows.filter((r) => r.table === "2.6"), far = rows.filter((r) => r.table !== "2.6" && Math.abs(Math.log(r.B / r.S)) > r.vol * Math.sqrt(r.T / r.m));
+    expect([up.length, far.length]).toEqual([9, 44]);
+    check(up, (r) => [{ got: price(r, r.m), ref: r.true, tol: 6e-4 }]);
+    for (const r of up) expect(r.corrected - r.true).toBeGreaterThan(0.01);
+    check(far, (r) => [{ got: price(r, r.m), ref: r.true, tol: 0.002 * r.true }]);
+  });
 });
 
 describe("数字、触碰、双边", () => {

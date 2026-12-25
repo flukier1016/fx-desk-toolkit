@@ -4,7 +4,7 @@
 import { useMemo } from "react";
 import { gk, vanna, volga, impliedVol, deltaIn, type CP, type GKInputs } from "../lib/gk";
 import { useKept, useMarket, usePairParam } from "../state/useMarket";
-import { pairConv, defaultDelta } from "../lib/conventions";
+import { CONV_LABEL, pairConv, defaultDelta } from "../lib/conventions";
 import { marketErrors } from "../lib/marketState";
 import { fmt, fmtPct } from "../lib/format";
 import { Btn, Card, Errors, Field, FlashBtn, Row, Note, Seg } from "../components/ui";
@@ -81,7 +81,7 @@ export default function GKPricer() {
         <Row k="Vanna" hint="σ 动 1%,delta 变" v={fmtPct(ok ? vanna(inp) * 0.01 : NaN, 3)} />
         <Row k="Volga" hint="σ 动 1%,vega 变" v={n(ok ? volga(inp) * 1e-4 : NaN, 6)} />
         <Row k="Rho" hint={`${conv.quote} / ${conv.base} 利率动 1%`} v={`${n(g && g.rhoD * 0.01, 5)} / ${n(g && g.rhoF * 0.01, 5)}`} />
-        <Note>金色是 {mkt.pair} 的常用口径:{conv.deltaConvNote}。</Note>
+        <Note>金色是 {mkt.pair} 的常用口径:{dConv === conv.delta ? conv.deltaConvNote : `1 年以上改用${CONV_LABEL[dConv]}`}。</Note>
       </Card>
 
       <Card title="隐含波动率反推">

@@ -5,7 +5,7 @@ import { describe, it, expect } from "vitest";
 import fx from "./reference.fixture.json";
 import { fwd, gk, vanna, volga, impliedVol, strikeFromDelta, type CP, type DeltaConv, type GKInputs } from "./gk";
 import { cashDigital, assetDigital, smileDigital, oneTouch, noTouch, doubleNoTouch } from "./digital";
-import { knockIn, knockOut, barrierPrice, bgkAdjustedBarrier, watched, type UpDown } from "./barrier";
+import { knockIn, knockOut, barrierPrice, bgkAdjustedBarrier, discretePrice, watched, type InOut, type UpDown } from "./barrier";
 import { sabrVol } from "./sabr";
 
 const close = (got: number, ref: number, scale: number, what: string, tol = 1e-12) =>
@@ -73,6 +73,9 @@ describe("障碍:带吸收边界的密度积分对拍", () => {
       const m = { ...fx.vanilla.find((r) => r.name === name)!.mkt, K, B }, x = watched(cp, ud, m, obs), what = `${name} ${cp} ${ud} 看 ${obs} 次 K${K} B${B}`;
       const near = obs > 1 && Math.abs(Math.log(B / m.S)) < m.sigma * Math.sqrt(m.T / obs), [bp, pct] = near ? [30, 1.2] : tol[obs], err = (Math.abs(x.out - ko) / m.S) * 1e4;
       expect(err, `${what} 敲出`).toBeLessThan(bp); expect(Math.abs(x.stay - stay) * 100, `${what} 不触碰`).toBeLessThan(pct); expect(Math.abs(x.hit - hit) * 100, `${what} 触碰即付`).toBeLessThan(pct);
+      const back = (io: InOut, S = m.S) => barrierPrice(cp, ud, io, { ...m, S, rebate: 1 }, obs) - barrierPrice(cp, ud, io, { ...m, S }, obs); // 返还金:敲出时付在碰到那天,敲入时付在到期仍没碰到
+      expect(Math.abs(back("out") - hit) * 100, `${what} 敲出返还金`).toBeLessThan(pct); expect(Math.abs(back("in") - stay) * 100, `${what} 敲入返还金`).toBeLessThan(pct);
+      if (obs > 1) expect(discretePrice(cp, ud, "out", { ...m, S: B * (ud === "down" ? 0.5 : 2), rebate: 0.3 }, obs), `${what} 现价早已越过障碍`).toBe(0.3);
       if (near) continue;
       seen.add(`${cp} ${ud} ${ko > 1e-12} ${K > B}`); worst.now = Math.max(worst.now, err);
       worst.shift = Math.max(worst.shift, (Math.abs(knockOut(cp, ud, { ...m, B: bgkAdjustedBarrier(B, m.S, m.sigma, m.T, obs) }) - ko) / m.S) * 1e4);

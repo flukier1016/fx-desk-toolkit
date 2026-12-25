@@ -54,7 +54,7 @@ describe("天数基准、套利、期限结构", () => {
     const c = buildVolCurve(t0, [node(7, 0.1), node(10, 0.11)], 0)!; for (const n of [8, 9]) near(c.variance(day(n)) * 365, 0.07, 1e-14, `第 ${n} 天`); near(c.variance(day(10)) * 365, 0.121, 1e-14);
   });
   it("事件日、周末、平日的权重逐日加起来就是这一段的合计", () => {
-    const evs = new Map([[day(1), 2], [day(33), 0], [day(40), 5], [day(91), 3], [day(200), 9]]), w = (n: number) => evs.get(day(n)) ?? (isWeekend(day(n)) ? 0.3 : 1), c = buildVolCurve(t0, [node(30, 0.05), node(91, 0.06)], 0.3, evs)!;
+    const evs = new Map([[day(1), 2], [day(30), 4], [day(33), 0], [day(40), 5], [day(91), 3], [day(200), 9]]), w = (n: number) => evs.get(day(n)) ?? (isWeekend(day(n)) ? 0.3 : 1), c = buildVolCurve(t0, [node(30, 0.05), node(91, 0.06)], 0.3, evs)!;
     const sum = (a: number, b: number) => { let s = 0; for (let n = a + 1; n <= b; n++) s += w(n); return s; }, W = [0.05 ** 2 * 30, 0.06 ** 2 * 91];
     for (const n of [1, 2, 3, 29, 30]) near(c.variance(day(n)) * 365, (W[0] * sum(0, n)) / sum(0, 30), 1e-14, `第 ${n} 天`);
     for (const n of [31, 33, 40, 90, 91, 92, 200, 400]) near(c.variance(day(n)) * 365, W[0] + ((W[1] - W[0]) * sum(30, n)) / sum(30, 91), 1e-13, `第 ${n} 天`);

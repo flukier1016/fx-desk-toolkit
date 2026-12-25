@@ -7,7 +7,7 @@ import { useMarket } from "../state/useMarket";
 import { isRecord, load, num, save } from "../state/store";
 import { pairConv } from "../lib/conventions";
 import { fmt, fmtPct, toTsv } from "../lib/format";
-import { Btn, Card, CellInput, CopyBtn, DateField, Errors, Field, FlashBtn, Note, Row, Table } from "../components/ui";
+import { Btn, Card, CellInput, CopyBtn, DateField, Errors, Field, FlashBtn, Note, RemoveBtn, Row, Table } from "../components/ui";
 import { Legend, LineChart } from "../components/chart";
 
 const TEN = FWD_TENORS.filter((t) => ["1W", "2W", "1M", "2M", "3M", "6M", "9M", "1Y"].includes(t.label));
@@ -97,7 +97,7 @@ export default function VolTerm() {
               <div key={i} className="grid grid-cols-[1fr_6rem_auto] items-end gap-2">
                 <DateField label={`事件 ${i + 1}`} value={e.iso} onChange={(v) => setEv(i, { iso: v })} />
                 <Field label="权重" value={e.weight} onChange={(v) => setEv(i, { weight: v })} step="0.5" min={0} />
-                <Btn danger onClick={() => setSt((s) => ({ ...s, events: s.events.filter((_, j) => j !== i) }))} title={`删除事件 ${i + 1}`}>删除</Btn>
+                <RemoveBtn label={`删除事件 ${i + 1}`} onClick={() => setSt((s) => ({ ...s, events: s.events.filter((_, j) => j !== i) }))} />
                 <p className="col-span-3 -mt-1 text-xs text-slate2">当天 1σ 波动 {Number.isFinite(dayMove(parseIso(e.iso))) ? `${fmt(dayMove(parseIso(e.iso)) * mkt.S * c.pipFactor, 0)} pips` : "—(要晚于起算日)"}</p>
               </div>
             ))}

@@ -8,7 +8,7 @@ import { payoffCurve, payoffStats, preset, priceStrategy, valueCurve, type Leg, 
 import { pairSmile } from "../lib/surface";
 import type { CP } from "../lib/gk";
 import { fmt, fmtPct, fmtSigned, plain, toTsv } from "../lib/format";
-import { Btn, Card, Check, CopyBtn, Errors, Field, Note, Row, Select, type Tone } from "../components/ui";
+import { Btn, Card, Check, CopyBtn, Errors, Field, Note, RemoveBtn, Row, Select, type Tone } from "../components/ui";
 import { Legend, LineChart } from "../components/chart";
 
 interface LegRow { id: number; cp: CP; K: number; qty: number; sigmaPct: number }
@@ -106,7 +106,7 @@ export default function StrategyBuilder() {
                 {smile ? <div><div className="mb-1 text-xs text-slate2">σ(微笑)</div><div className="py-1.5 font-mono text-sm text-gold">{fmtPct(legs[i].sigma, 2)}</div></div>
                   : <Field label="σ %" value={l.sigmaPct} onChange={(sigmaPct) => upd({ sigmaPct })} step="0.1" min={0} />}
                 <div className="min-w-0"><div className="mb-1 text-xs text-slate2">单腿价</div><div className="py-1.5 font-mono text-xs">{fmt(res?.legs[i]?.r.price ?? NaN, 5)}</div></div>
-                <div className="justify-self-end"><Btn danger onClick={() => setLegs((ls) => ls.filter((x) => x.id !== l.id))} title={`删除腿 ${i + 1}`}>删除</Btn></div>
+                <div className="justify-self-end"><RemoveBtn label={`删除腿 ${i + 1}`} onClick={() => setLegs((ls) => ls.filter((x) => x.id !== l.id))} /></div>
               </li>
             );
           })}

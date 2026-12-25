@@ -1,5 +1,5 @@
 /** 共享 UI 原子:所有工具页统一使用,保证观感一致。数字格式在 lib/format.ts */
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { copyText } from "./clipboard";
 
 export type Tone = "pos" | "neg" | "gold";
@@ -133,6 +133,23 @@ export function Row({ k, v, hint, tone }: { k: ReactNode; v: ReactNode; hint?: R
       <span className="min-w-0 text-xs text-slate2">{k}{hint && <span className="ml-1.5 text-mute">{hint}</span>}</span>
       <span className={`max-w-[65%] shrink-0 text-right font-mono text-sm font-semibold ${tone ? TONE[tone] : "text-cloud"}`}>{v}</span>
     </div>
+  );
+}
+
+/** 删除一行。删完把焦点交给原位置的下一个删除按钮,一行不剩时交给同一张卡片里还在的控件;否则键盘和读屏的使用者会找不到自己在哪 */
+export function RemoveBtn({ label, onClick }: { label: string; onClick: () => void }) {
+  const click = (e: MouseEvent<HTMLButtonElement>) => {
+    const card = e.currentTarget.closest("section"), all = () => [...(card?.querySelectorAll<HTMLElement>("[data-remove]") ?? [])];
+    const at = all().indexOf(e.currentTarget);
+    onClick();
+    requestAnimationFrame(() => {
+      const left = all();
+      (left[Math.min(at, left.length - 1)] ?? card?.querySelector<HTMLElement>("button:enabled, input, select") ?? document.querySelector<HTMLElement>("main input, main button"))?.focus();
+    });
+  };
+  return (
+    <button type="button" data-remove aria-label={label} title={label} onClick={click}
+      className="rounded-md border border-line bg-panel2 px-2.5 py-1 text-xs text-slate2 transition-colors hover:border-crimson hover:text-crimson">删除</button>
   );
 }
 

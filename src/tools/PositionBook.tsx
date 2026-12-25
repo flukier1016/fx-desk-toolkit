@@ -8,7 +8,7 @@ import { addDays, parseIso, toIso, today } from "../lib/dates";
 import { bucketRisk, parseBook, totalRisk, valueBook, type Position, type Risk } from "../lib/book";
 import type { CP } from "../lib/gk";
 import { fmt, fmtPct, fmtSigned, plain, toTsv } from "../lib/format";
-import { Btn, Card, CopyBtn, DateField, Errors, Field, Note, Row, Seg, type Tone } from "../components/ui";
+import { Btn, Card, CopyBtn, DateField, Errors, Field, Note, RemoveBtn, Row, Seg, type Tone } from "../components/ui";
 
 const KEY = "fx-book-v1", LOT = 1_000_000;
 const COLS: { k: keyof Risk; label: string; unit: "base" | "quote"; hint?: string }[] = [
@@ -169,7 +169,7 @@ export default function PositionBook() {
                     {risk ? COLS.map((x) => <td key={x.k} className={`pl-3 ${tone(risk[x.k])}`}>{x.k === "pv" ? fmtSigned(risk.pv) : fmt(risk[x.k], 0)}</td>)
                       : <td colSpan={COLS.length} className="pl-3 font-sans">{STATUS[status]}</td>}
                     <td className="max-w-40 truncate pl-4 text-left font-sans text-slate2" title={p.note}>{p.note}</td>
-                    <td className="pl-2"><Btn danger onClick={() => setBook((b) => b.filter((x) => x.id !== p.id))} title="删除这一笔">删除</Btn></td>
+                    <td className="pl-2"><RemoveBtn label={`删除 ${p.side === "buy" ? "买" : "卖"} ${p.cp === "call" ? "Call" : "Put"} ${plain(p.K, pairConv(p.pair).spotPrecision)}`} onClick={() => setBook((b) => b.filter((x) => x.id !== p.id))} /></td>
                   </tr>
                 ))}
               </tbody>

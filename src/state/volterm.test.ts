@@ -1,0 +1,28 @@
+/** 期限点的取数规则:期限结构页和风险阶梯页共用 */
+import { describe, expect, it } from "vitest";
+import { pairCal } from "../lib/calendar";
+import { addDays, diffDays, parseIso } from "../lib/dates";
+import { buildVolCurve } from "../lib/volterm";
+import { eventMap, pillars, validEvents, type Saved } from "./volterm";
+
+const cal = pairCal("USD", "CNY"), asof = parseIso("2026-12-25"), blank: Saved = { vols: {}, weekend: 0.3, events: [{ iso: "2027-01-28", weight: 3 }] };
+const curveOf = (st: Saved, m: { pair: string; sigma: number; T: number }, day = asof) => buildVolCurve(day, pillars(st, m, day, cal), st.weekend, eventMap(validEvents(st)))!;
+
+describe("期限点", () => {
+  it("示例曲线穿过顶部的 σ;把曲线上任一点写回顶部,曲线不变", () => {
+    let m = { pair: "USDCNY", sigma: 0.055, T: 0.25 }; const first = curveOf(blank, m);
+    expect(first.vol(addDays(asof, 91))).toBeCloseTo(0.055, 12);
+    for (const d of [14, 200, 45, 14, 400]) { m = { ...m, sigma: curveOf(blank, m).vol(addDays(asof, d)), T: d / 365 }; for (const x of [7, 45, 91, 300, 400]) expect(curveOf(blank, m).vol(addDays(asof, x))).toBeCloseTo(first.vol(addDays(asof, x)), 12); }
+  });
+  it("填过报价就只用填过的点:1M 7%、3M 7.2%,45 天按总方差插值(手算)", () => {
+    const st: Saved = { vols: { USDCNY: { "1M": 7, "3M": 7.2 } }, weekend: 1, events: [] }, day = parseIso("2027-01-12"), ns = pillars(st, { pair: "USDCNY", sigma: 0.055, T: 0.25 }, day, cal);
+    expect(ns.map((n) => n.label)).toEqual(["1M", "3M"]);
+    const [a, b] = ns.map((n) => diffDays(day, n.day)), W = 0.07 ** 2 * a + (0.072 ** 2 * b - 0.07 ** 2 * a) * ((45 - a) / (b - a));
+    expect(buildVolCurve(day, ns)!.vol(addDays(day, 45))).toBeCloseTo(Math.sqrt(W / 45), 12);
+  });
+  it("零和负数不算报价;别的货币对填的不串过来", () => expect(pillars({ vols: { USDCNY: { "1M": -5, "3M": 0 }, EURUSD: { "1M": 9 } }, weekend: 1, events: [] }, { pair: "USDCNY", sigma: 0.055, T: 0.25 }, asof, cal)).toHaveLength(8));
+  it("春节、中秋前后 1W 与 2W 同一天到期:只留一个,曲线照样建得出来", () => {
+    for (const d of ["2027-01-27", "2027-01-28", "2027-01-29", "2027-09-22"]) { const ns = pillars(blank, { pair: "USDCNY", sigma: 0.055, T: 0.25 }, parseIso(d), cal); expect(ns, d).toHaveLength(7); expect(curveOf(blank, { pair: "USDCNY", sigma: 0.055, T: 0.25 }, parseIso(d)), d).not.toBeNull(); }
+  });
+  it("周末或读不懂的日期没有期限点", () => expect([parseIso("2026-12-26"), NaN].map((d) => pillars(blank, { pair: "USDCNY", sigma: 0.055, T: 0.25 }, d, cal))).toEqual([[], []]));
+});

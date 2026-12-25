@@ -1,13 +1,13 @@
 /** 波动率期限结构:总方差插值,可给周末和事件日加权;读零散到期日的 σ 与任意两日之间的远期 σ */
 import { useEffect, useMemo, useState } from "react";
 import { addDays, diffDays, isWeekend, parseIso, toIso, today, weekday } from "../lib/dates";
-import { pairCal } from "../lib/calendar";
+import { optionDates, pairCal } from "../lib/calendar";
 import { buildVolCurve } from "../lib/volterm";
 import { useMarket } from "../state/useMarket";
 import { save } from "../state/store";
-import { eventMap, KEY, loadVolTerm, pillars, sampleVol, validEvents, workday, type Ev, type Saved } from "../state/volterm";
+import { eventMap, KEY, loadVolTerm, pillars, TEN, validEvents, workday, type Ev, type Saved } from "../state/volterm";
 import { pairConv } from "../lib/conventions";
-import { fmt, fmtPct, toTsv } from "../lib/format";
+import { fmt, fmtPct, plain, toTsv } from "../lib/format";
 import { Btn, Card, CellInput, CopyBtn, DateField, Errors, Field, FlashBtn, Note, RemoveBtn, Row, Table } from "../components/ui";
 import { Legend, LineChart } from "../components/chart";
 
@@ -22,9 +22,10 @@ export default function VolTerm() {
 
   const [asofIso, setAsof] = useState(() => toIso(workday(today())));
   const asof = parseIso(asofIso);
-  const [fromIso, setFrom] = useState(""), [toIsoStr, setTo] = useState("");
+  const [fromIso, setFrom] = useState<string | null>(null), [toIsoStr, setTo] = useState<string | null>(null); // null = 没动过,用默认日期;动过就原样留着,半截日期也不改写
 
-  const nodes = pillars(st, mkt.pair, mkt.sigma, asof, cal);
+  const nodes = pillars(st, mkt, asof, cal), filled = TEN.some((t) => mine[t.label] > 0);
+  const rows = nodes.length ? TEN.map((t) => ({ label: t.label, day: optionDates(asof, t, cal).expiry })) : [];
   const evs = validEvents(st);
   const curve = nodes.length ? buildVolCurve(asof, nodes, st.weekend, eventMap(evs)) : null;
 
@@ -33,9 +34,11 @@ export default function VolTerm() {
   else if (isWeekend(asof)) errs.push("起算日要选工作日");
   if (!(mkt.sigma > 0)) errs.push("顶部的波动率 σ 要填正数");
   if (!(st.weekend >= 0)) errs.push("周末权重要填 0 或正数");
+  const wrong = TEN.filter((t) => Number.isFinite(mine[t.label]) && !(mine[t.label] > 0));
+  if (wrong.length) errs.push(`${wrong.map((t) => t.label).join("、")} 的波动率要填正数,现在没有采用`);
   if (curve?.broken.length) errs.push(`${curve.broken.map((n) => n.label).join("、")} 的总方差低于前一个期限,远期波动率不存在:检查是不是填错`);
 
-  const from = fromIso ? parseIso(fromIso) : asof, to = toIsoStr ? parseIso(toIsoStr) : addDays(asof, 45);
+  const from = fromIso === null ? asof : parseIso(fromIso), to = toIsoStr === null ? workday(addDays(asof, 45)) : parseIso(toIsoStr);
   const spotVol = curve && to > asof ? curve.vol(to) : NaN, fwd = curve && from >= asof && to > from ? curve.fwdVol(from, to) : NaN;
   const dayMove = (d: number) => (curve && d > asof ? Math.sqrt(Math.max(0, curve.variance(d) - curve.variance(addDays(d, -1)))) : NaN);
 
@@ -46,8 +49,8 @@ export default function VolTerm() {
   };
   const setVol = (label: string, v: number) => setSt((s) => ({ ...s, vols: { ...s.vols, [mkt.pair]: { ...s.vols[mkt.pair], [label]: v } } }));
   const setEv = (i: number, patch: Partial<Ev>) => setSt((s) => ({ ...s, events: s.events.map((e, j) => (j === i ? { ...e, ...patch } : e)) }));
-  const prev = (i: number) => (i ? nodes[i - 1].day : asof);
-  const tsv = () => toTsv([["期限", "到期日", "天数", "σ%", "本段远期σ%"], ...nodes.map((n, i) => [n.label, toIso(n.day), diffDays(asof, n.day), (n.vol * 100).toFixed(3), (curve!.fwdVol(prev(i), n.day) * 100).toFixed(3)])]);
+  const prev = (i: number) => (i ? rows[i - 1].day : asof), fwdAt = (i: number) => (curve && rows[i].day > prev(i) ? curve.fwdVol(prev(i), rows[i].day) : NaN);
+  const tsv = () => toTsv([["期限", "到期日", "天数", "σ%", "本段远期σ%"], ...rows.map((n, i) => [n.label, toIso(n.day), diffDays(asof, n.day), plain(curve!.vol(n.day) * 100, 3), plain(fwdAt(i) * 100, 3)])]);
 
   return (
     <div className="grid gap-4 md:grid-cols-2">
@@ -56,19 +59,19 @@ export default function VolTerm() {
           <DateField label="起算日" value={asofIso} onChange={setAsof} />
           <Field label="周末权重(工作日 = 1)" value={st.weekend} onChange={(v) => setSt((s) => ({ ...s, weekend: v }))} step="0.1" min={0} />
         </div>
-        <Table label="ATM 期限结构" className="min-w-[19rem]" head={["期限", "到期日", "天数", "σ %", "本段远期 σ"]} rows={nodes.map((n, i) => ({ key: n.label, cells: [
+        <Table label="ATM 期限结构" className="min-w-[19rem]" head={["期限", "到期日", "天数", "σ %", "本段远期 σ"]} rows={rows.map((n, i) => ({ key: n.label, cells: [
           n.label, <>{toIso(n.day).slice(2)}<span className="hidden sm:inline"> 周{wd(n.day)}</span></>, diffDays(asof, n.day),
-          <CellInput key="v" label={`${n.label} 波动率`} width="w-16" value={mine[n.label] ?? NaN} placeholder={fmt(sampleVol(mkt.sigma, n.label), 2)} onChange={(v) => setVol(n.label, v)} />,
-          <span key="f" className={curve && !Number.isFinite(curve.fwdVol(prev(i), n.day)) ? "text-crimson" : ""}>{curve ? fmtPct(curve.fwdVol(prev(i), n.day), 2) : "—"}</span>] }))} />
+          <CellInput key="v" label={`${n.label} 波动率`} width="w-16" value={mine[n.label] ?? NaN} placeholder={curve ? fmt(curve.vol(n.day) * 100, 2) : ""} onChange={(v) => setVol(n.label, v)} />,
+          fmtPct(fwdAt(i), 2)] }))} />
         <Errors items={errs} />
-        <Note>没填的格子按顶部 σ 给一条示例形状;到期日按交易日历推算。</Note>
+        <Note>{filled ? "只用填过的期限,灰字是插值出来的。" : "还没填报价:这是一条穿过顶部 σ 的示例曲线。"}到期日按交易日历推算。</Note>
       </Card>
 
       <div className="grid content-start gap-4">
         <Card title="任意到期日">
           <div className="grid grid-cols-2 gap-3">
-            <DateField label="起始日" value={toIso(from)} onChange={setFrom} />
-            <DateField label="到期日" value={toIso(to)} onChange={setTo} />
+            <DateField label="起始日" value={fromIso ?? toIso(from)} onChange={setFrom} />
+            <DateField label="到期日" value={toIsoStr ?? toIso(to)} onChange={setTo} />
           </div>
           <div className="mt-2">
             <Row k="从起算日到到期日的 σ" hint={Number.isFinite(to) && to > asof ? `${diffDays(asof, to)} 天` : undefined} v={fmtPct(spotVol, 3)} tone="gold" />
@@ -90,7 +93,7 @@ export default function VolTerm() {
               </div>
             ))}
           </div>
-          <Note>权重 3 表示那天的方差是普通工作日的 3 倍;它只改变节点之间的分布,不改变你填的报价。</Note>
+          <Note>权重 3 表示那天的方差是普通工作日的 3 倍;纽约 14:00 公布的议息晚于 10:00 的到期截止,要填下一个工作日。</Note>
         </Card>
       </div>
 
@@ -99,7 +102,7 @@ export default function VolTerm() {
           <>
             <Legend items={[{ color: "gold", label: "到该日的 σ" }, { color: "steel", label: "各段远期 σ", dash: true }]} />
             <LineChart label="波动率期限结构" height={280} series={[{ pts: chart.vol, color: "gold", label: "σ" }]} overlays={[{ pts: chart.fwd, color: "steel", dash: true }]}
-              xFmt={(x) => `${fmt(x, 0)} 天`} yFmt={(v) => fmtPct(v, 2)} xTicks={nodes.filter((n) => ["1M", "3M", "6M", "9M", "1Y"].includes(n.label)).map((n) => ({ x: diffDays(asof, n.day), label: n.label }))}
+              xFmt={(x) => `${fmt(x, 0)} 天`} yFmt={(v) => fmtPct(v, 2)} xTicks={rows.filter((n) => ["1M", "3M", "6M", "9M", "1Y"].includes(n.label)).map((n) => ({ x: diffDays(asof, n.day), label: n.label }))}
               dots={nodes.map((n) => ({ x: diffDays(asof, n.day), y: n.vol, color: "gold" }))}
               marks={evs.filter((e) => parseIso(e.iso) > asof && parseIso(e.iso) <= lastDay).map((e) => ({ x: diffDays(asof, parseIso(e.iso)), label: e.iso.slice(5), color: "plum" }))} />
           </>

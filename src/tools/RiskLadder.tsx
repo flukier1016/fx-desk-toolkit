@@ -44,7 +44,7 @@ export default function RiskLadder() {
   const errs = marketErrors(mkt), hn = Math.min(10, Math.max(1, Math.floor(s.n / 2)));
   if (!(s.stepPct > 0 && s.n >= 3)) errs.push("档距要为正,档数至少 3");
   else if ((hn * s.stepPct) / 100 >= 1) errs.push("即期下跌幅度到了 100%,缩小档距或档数");
-  const nodes = pillars(term, mkt.pair, mkt.sigma, asof, cal), curve = mkt.sigma > 0 ? buildVolCurve(asof, nodes, term.weekend, eventMap(validEvents(term))) : null;
+  const nodes = pillars(term, mkt, asof, cal), curve = mkt.sigma > 0 ? buildVolCurve(asof, nodes, term.weekend, eventMap(validEvents(term))) : null;
   if (mkt.sigma > 0 && !curve) errs.push("期限结构页的设置有误,先去那一页改好");
   if (curve?.broken.length) errs.push(`期限结构里 ${curve.broken.map((n) => n.label).join("、")} 的总方差低于前一个期限,远期波动率不存在`);
 
@@ -101,7 +101,7 @@ export default function RiskLadder() {
               </span>] })),
             { key: "total", strong: true, cells: ["合计", "", fmt(sumOf("vega"), 0), fmt(sumOf("weighted"), 0), fmt(sumOf("gamma"), 0), fmt(sumOf("theta"), 0), sumOf("n"), "", ""] }]} />
           <Note>Vega 是只把这一个期限点的 σ 抬 1% 的损益;到期日夹在两点之间的头寸,按曲线插值分给两边。笔数、Gamma 和 Theta 按到期日归到所在的一段。</Note>
-          {late && <Note>1Y 以后到期的头寸沿用最后一段的远期方差率,所以会在 9M 上出现反方向的 Vega。</Note>}
+          {late && nodes.length > 1 && <Note>{nodes[nodes.length - 1].label} 以后到期的头寸沿用最后一段的远期方差率,所以会在 {nodes[nodes.length - 2].label} 上出现反方向的 Vega。</Note>}
         </Card>
 
         <Card title="按即期重估" actions={<CopyBtn text={tsvSpot}>复制到 Excel</CopyBtn>}>

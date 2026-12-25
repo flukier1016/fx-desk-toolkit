@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { MarketProvider } from "./state/market";
 import { loadText, saveText } from "./state/store";
+import { ToolBoundary } from "./components/ToolBoundary";
 import { runSelfTests } from "./lib/selftest";
 import MarketBar from "./components/MarketBar";
 import SelfTestPanel from "./components/SelfTestPanel";
@@ -9,8 +10,13 @@ import DeltaStrike from "./tools/DeltaStrike";
 import DigitalTouch from "./tools/DigitalTouch";
 import BarrierPricer from "./tools/BarrierPricer";
 import StrategyBuilder from "./tools/StrategyBuilder";
+import Structures from "./tools/Structures";
 import SmileBuilder from "./tools/SmileBuilder";
+import VolTerm from "./tools/VolTerm";
 import CipCalc from "./tools/CipCalc";
+import ValueDates from "./tools/ValueDates";
+import NdfCalc from "./tools/NdfCalc";
+import CrossRates from "./tools/CrossRates";
 import FXClock from "./tools/FXClock";
 import ScenarioLadder from "./tools/ScenarioLadder";
 import PnLAttrib from "./tools/PnLAttrib";
@@ -25,8 +31,13 @@ const tools = [
   { id: "digital", name: "数字·触碰", en: "Digital & Touch", grp: "定价", C: DigitalTouch },
   { id: "barrier", name: "障碍期权", en: "Barrier + BGK", grp: "定价", C: BarrierPricer },
   { id: "strategy", name: "组合策略", en: "Strategy Builder", grp: "定价", C: StrategyBuilder },
+  { id: "structures", name: "客户结构", en: "Client Structures", grp: "定价", C: Structures },
   { id: "smile", name: "微笑曲线", en: "ATM·RR·BF → Smile", grp: "市场", C: SmileBuilder },
+  { id: "volterm", name: "期限结构", en: "Vol Term Structure", grp: "市场", C: VolTerm },
   { id: "cip", name: "掉期点·CIP", en: "Swap Points", grp: "市场", C: CipCalc },
+  { id: "dates", name: "起息日", en: "Value Dates & Broken Dates", grp: "市场", C: ValueDates },
+  { id: "ndf", name: "NDF", en: "Non-Deliverable Forward", grp: "市场", C: NdfCalc },
+  { id: "cross", name: "交叉汇率", en: "Cross Rates", grp: "市场", C: CrossRates },
   { id: "clock", name: "外汇时钟", en: "FX Clock", grp: "市场", C: FXClock },
   { id: "ladder", name: "情景矩阵", en: "Scenario Ladder", grp: "风险", C: ScenarioLadder },
   { id: "pnl", name: "PnL 归因", en: "Attribution", grp: "风险", C: PnLAttrib },
@@ -37,6 +48,7 @@ const tools = [
 
 type ToolId = (typeof tools)[number]["id"];
 const groups = ["定价", "市场", "风险", "日常"] as const;
+const fromHash = (): ToolId | undefined => tools.find((t) => `#${t.id}` === window.location.hash)?.id;
 
 type Theme = "dark" | "light";
 const systemLight = window.matchMedia("(prefers-color-scheme: light)");
@@ -56,7 +68,8 @@ function useTheme(): [Theme, (t: Theme) => void] {
 }
 
 export default function App() {
-  const [cur, setCur] = useState<ToolId>(() => tools.find((t) => t.id === loadText("fx-cur-tool"))?.id ?? "gk");
+  // 网址里的 #工具名 优先(可以收藏、可以从别处直接点进某一页),其次是上次停留的工具
+  const [cur, setCur] = useState<ToolId>(() => fromHash() ?? tools.find((t) => t.id === loadText("fx-cur-tool"))?.id ?? "gk");
   const [theme, setTheme] = useTheme();
   const [showTest, setShowTest] = useState(false);
   const [round, setRound] = useState(0);
@@ -65,7 +78,15 @@ export default function App() {
   const failed = results.filter((r) => !r.pass).length;
   const active = tools.find((t) => t.id === cur) ?? tools[0];
 
-  useEffect(() => { saveText("fx-cur-tool", cur); }, [cur]);
+  useEffect(() => {
+    saveText("fx-cur-tool", cur);
+    if (fromHash() !== cur) try { history.replaceState(null, "", `#${cur}`); } catch { /* 有的浏览器不许本地文件改网址 */ }
+  }, [cur]);
+  useEffect(() => {
+    const h = () => { const id = fromHash(); if (id) setCur(id); };
+    window.addEventListener("hashchange", h);
+    return () => window.removeEventListener("hashchange", h);
+  }, []);
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
       if (!e.altKey || e.ctrlKey || e.metaKey || (e.key !== "ArrowRight" && e.key !== "ArrowLeft")) return;
@@ -115,7 +136,7 @@ export default function App() {
               </div>
             ))}
           </nav>
-          <main className="min-w-0 flex-1 overflow-y-auto">
+          <main data-active={active.id} className="min-w-0 flex-1 overflow-y-auto">
             <div className="mx-auto max-w-6xl p-4 2xl:max-w-7xl">
               <div className="mb-3 flex items-center justify-between gap-3">
                 <select aria-label="选择工具" value={cur} onChange={(e) => setCur(e.target.value as ToolId)} data-tool-select
@@ -127,7 +148,7 @@ export default function App() {
                 <h1 aria-live="polite" className="hidden text-sm font-semibold text-cloud lg:block">{active.name} <span className="font-normal text-mute">{active.en}</span></h1>
                 <span className="hidden shrink-0 text-xs text-mute lg:inline">Alt + ← / → 切换工具</span>
               </div>
-              <active.C />
+              <ToolBoundary key={active.id}><active.C /></ToolBoundary>
               <footer className="mt-8 border-t border-line pt-3 text-center text-[11px] text-mute">教育与自查用途,结果非投资建议,以交易台系统为准。</footer>
             </div>
           </main>

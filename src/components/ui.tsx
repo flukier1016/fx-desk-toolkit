@@ -136,6 +136,32 @@ export function Row({ k, v, hint, tone }: { k: ReactNode; v: ReactNode; hint?: R
   );
 }
 
+/** 数字表:第一列左对齐,其余右对齐;放不下时表格自己横向滚动,键盘也能滚 */
+export function Table({ label, head, rows, className = "min-w-[34rem]" }: {
+  label: string; head: ReactNode[]; rows: { key: string; cells: ReactNode[]; strong?: boolean }[]; className?: string;
+}) {
+  const align = (i: number) => (i ? "pl-3" : "whitespace-nowrap text-left");
+  return (
+    <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={`${label},可横向滚动`}>
+      <table className={`w-full text-right font-mono text-xs ${className}`}>
+        <thead><tr className="border-b border-line text-slate2">{head.map((h, i) => <th key={i} scope="col" className={`py-1.5 font-normal ${align(i)}`}>{h}</th>)}</tr></thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.key} className={`border-b border-line/50 last:border-0 ${r.strong ? "text-gold" : "text-cloud"}`}>
+              {r.cells.map((c, i) => (i ? <td key={i} className={`py-1.5 ${align(i)}`}>{c}</td> : <th key={i} scope="row" className={`py-1.5 font-semibold ${align(i)}`}>{c}</th>))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+/** 表格里的小数字输入框 */
+export function CellInput({ label, value, placeholder, onChange, width = "w-24" }: { label: string; value: number; placeholder?: string; onChange: (v: number) => void; width?: string }) {
+  return <input type="number" inputMode="decimal" step="any" aria-label={label} value={Number.isFinite(value) ? value : ""} placeholder={placeholder}
+    onChange={(e) => onChange(parseFloat(e.target.value))} className={`${width} rounded border border-line bg-panel2 px-1.5 py-1 text-right font-mono text-xs text-cloud placeholder:text-slate2 focus:border-gold`} />;
+}
+
 export function Note({ children }: { children: ReactNode }) {
   return <p className="mt-3 text-xs leading-relaxed text-slate2">{children}</p>;
 }

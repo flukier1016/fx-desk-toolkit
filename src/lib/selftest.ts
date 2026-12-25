@@ -4,11 +4,17 @@
 import { Phi, PhiInv } from "./norm";
 import { gk, gkPrice, strikeFromDelta, atmStrike, vanna, impliedVol, fwd, type GKInputs } from "./gk";
 import { smileNodes } from "./smile";
-import { knockIn, knockOut } from "./barrier";
-import { cashDigital, oneTouch, noTouch } from "./digital";
+import { barrierPrice, knockIn, knockOut } from "./barrier";
+import { cashDigital, doubleNoTouch, oneTouch, noTouch } from "./digital";
 import { forwardRate, impliedRd } from "./cip";
 import { priceStrategy } from "./strategy";
 import { sabrVol, calibrateSabr } from "./sabr";
+import { optionDates, pairCal, spotDate } from "./calendar";
+import { addDays, diffDays, parseIso } from "./dates";
+import { buildVolCurve } from "./volterm";
+import { buildStructure } from "./structures";
+import { crossRate } from "./cross";
+import { ndfFair, ndfYield } from "./ndf";
 
 export interface CheckResult { name: string; pass: boolean; detail: string; }
 
@@ -72,6 +78,23 @@ export function runSelfTests(): CheckResult[] {
     const Kc = strikeFromDelta("call", 0.25, b.S, b.rd, b.rf, sigC, b.T, "spot");
     const Kp = strikeFromDelta("put", 0.25, b.S, b.rd, b.rf, sigP, b.T, "spot");
     const { params } = calibrateSabr({ F, T: b.T, Katm, sigAtm: atm, Kp, sigP, Kc, sigC });
-    out.push(ok("SABR 校准复现 25ΔC 锚点", sabrVol(F, Kc, b.T, params) - sigC, 5e-4)); }
+    out.push(ok("SABR 校准复现 25ΔC 锚点", sabrVol(F, Kc, b.T, params) - sigC, 1e-9)); }
+
+  // 16 到 19:公开文献的印刷值(出处见 published.fixture.json)
+  out.push(ok("Haug 1998 敲出看涨,返还金 3 = 9.0246", barrierPrice("call", "down", "out", { S: 100, K: 90, B: 95, rebate: 3, rd: 0.08, rf: 0.04, sigma: 0.25, T: 0.5 }) - 9.0246, 1e-4));
+  out.push(ok("Broadie–Glasserman–Kou 1997 离散障碍 = 6.322", barrierPrice("call", "down", "out", { S: 100, K: 100, B: 85, rd: 0.1, rf: 0, sigma: 0.3, T: 0.2 }, 50) - 6.322, 5.1e-4));
+  out.push(ok("Haug 2007 双边不触碰 = 0.98716", doubleNoTouch(100, 80, 120, 0.05, 0.02, 0.1, 0.25) - 0.98716, 1e-5));
+  { const m = { S: 1.3088, rd: 0.003525, rf: 0.020113, sigma: 0.22359, T: 31 / 365 }, K = (cp: "call" | "put") => strikeFromDelta(cp, 0.25, m.S, m.rd, m.rf, m.sigma, m.T, "spot");
+    out.push(ok("Reiswich–Wystup 2010 市场宽跨 = 0.0254782", gkPrice("call", { ...m, K: K("call") }) + gkPrice("put", { ...m, K: K("put") }) - 0.0254782, 1e-7)); }
+  // 20 到 24:日历、期限结构、客户结构、交叉盘、NDF
+  { const cal = pairCal("EUR", "USD"), t = parseIso("2026-12-24"), o = optionDates(t, { label: "1M", n: 1, unit: "M" }, cal);
+    out.push(ok("起息日:EURUSD 12-24 成交,12-29 交割;期权到期日的即期就是交割日", diffDays(parseIso("2026-12-29"), spotDate(t, cal)) + diffDays(o.delivery, spotDate(o.expiry, cal)), 0.5)); }
+  { const t = parseIso("2026-12-25"), c = buildVolCurve(t, [{ label: "1M", day: addDays(t, 31), vol: 0.05 }, { label: "3M", day: addDays(t, 91), vol: 0.06 }], 0.3)!, x = addDays(t, 40), y = addDays(t, 80);
+    out.push(ok("期限结构:总方差可加", c.variance(x) + (c.fwdVol(x, y) ** 2 * 40) / 365 - c.variance(y), 1e-14)); }
+  { const r = buildStructure("range", "buy", { ...b, vol: (K) => 0.055 + 0.1 * Math.log(K / 7.2) }, 7.25);
+    out.push(ok("区间远期:反解后净权利金为零", typeof r === "string" ? NaN : r.net, 1e-10)); }
+  { const e = { base: "EUR", quote: "USD", bid: 1.08, ask: 1.0802 }, c = { base: "USD", quote: "CNH", bid: 7.21, ask: 7.2105 };
+    out.push(ok("交叉盘:倒过来报,买卖价互为倒数", crossRate(e, c, "EUR", "CNH")!.bid * crossRate(c, e, "CNH", "EUR")!.ask - 1, 1e-14)); }
+  out.push(ok("NDF:公允价 ⇄ 隐含收益率往返", ndfYield(7.2, ndfFair(7.2, 0.019, 0.043, 91, "ACT/365"), 0.043, 91, "ACT/365") - 0.019, 1e-13));
   return out;
 }

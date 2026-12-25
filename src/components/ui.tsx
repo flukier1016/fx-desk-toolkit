@@ -23,9 +23,10 @@ export function Card({ title, actions, children, className = "" }: {
   );
 }
 
-export function Field({ label, value, onChange, step = "any", suffix, min, max, placeholder }: {
+export function Field({ label, value, onChange, step, suffix, min, max, placeholder }: {
   label: ReactNode; value: number; onChange: (v: number) => void;
-  step?: string; suffix?: ReactNode; min?: number; max?: number;
+  step: string; // 上下方向键一次改多少
+  suffix?: ReactNode; min?: number; max?: number;
   placeholder?: string; // 给了占位文字表示可以留空
 }) {
   return (
@@ -185,8 +186,8 @@ export function Table({ label, head, rows, className = "min-w-[34rem]" }: {
   );
 }
 /** 表格里的小数字输入框 */
-export function CellInput({ label, value, placeholder, onChange, width = "w-24" }: { label: string; value: number; placeholder?: string; onChange: (v: number) => void; width?: string }) {
-  return <input type="number" inputMode="decimal" step="any" aria-label={label} value={Number.isFinite(value) ? value : ""} placeholder={placeholder}
+export function CellInput({ label, value, placeholder, onChange, step, width = "w-24" }: { label: string; value: number; placeholder?: string; onChange: (v: number) => void; step: string; width?: string }) {
+  return <input type="number" inputMode="decimal" step={step} aria-label={label} value={Number.isFinite(value) ? value : ""} placeholder={placeholder}
     onChange={(e) => onChange(parseFloat(e.target.value))} className={`${width} rounded border border-line bg-panel2 px-1.5 py-1 text-right font-mono text-xs text-cloud placeholder:text-slate2 focus:border-gold`} />;
 }
 

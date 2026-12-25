@@ -65,7 +65,7 @@ export default function VolTerm() {
         </div>
         <Table label="ATM 期限结构" className="min-w-[19rem]" head={["期限", "到期日", "天数", "σ %", "本段远期 σ"]} rows={rows.map((n, i) => ({ key: n.label, cells: [
           n.label, <>{toIso(n.day).slice(2)}<span className="hidden sm:inline"> 周{wd(n.day)}</span></>, diffDays(asof, n.day),
-          <CellInput key="v" label={`${n.label} 波动率`} width="w-16" value={mine[n.label] ?? NaN} placeholder={curve ? fmt(curve.vol(n.day) * 100, 2) : ""} onChange={(v) => setVol(n.label, v)} />,
+          <CellInput key="v" label={`${n.label} 波动率`} step="0.05" width="w-16" value={mine[n.label] ?? NaN} placeholder={curve ? fmt(curve.vol(n.day) * 100, 2) : ""} onChange={(v) => setVol(n.label, v)} />,
           fmtPct(fwdAt(i), 2)] }))} />
         <Errors items={errs} />
         <Note>{filled ? "只用填过的期限,灰字是插值出来的。" : "还没填报价:这是一条穿过顶部 σ 的示例曲线。"}到期日按交易日历推算。</Note>

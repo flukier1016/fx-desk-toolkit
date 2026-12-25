@@ -66,7 +66,7 @@ export default function ValueDates() {
   }, [trade, cal]);
 
   const input = (label: string, from: number, to: number) => (
-    <CellInput label={`${label} 掉期点`} value={mine[label] ?? NaN} placeholder={fmt(label === "ON" || label === "TN" ? theo(from, to) : between(to) ?? theo(from, to), 1)} onChange={(v) => setEdits((e) => ({ ...e, [mkt.pair]: { ...e[mkt.pair], [label]: v } }))} />
+    <CellInput label={`${label} 掉期点`} step="0.1" value={mine[label] ?? NaN} placeholder={fmt(label === "ON" || label === "TN" ? theo(from, to) : between(to) ?? theo(from, to), 1)} onChange={(v) => setEdits((e) => ({ ...e, [mkt.pair]: { ...e[mkt.pair], [label]: v } }))} />
   );
   const front = (label: string, p: number) => (label === "SN" ? p : label === "ON" ? -(p + tn) : -p); // 短端各行相对即期的点数
   const outright = (p: number) => fmt(S + p / c.pipFactor, prec + 1);

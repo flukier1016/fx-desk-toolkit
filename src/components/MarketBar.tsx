@@ -7,8 +7,8 @@ import { Btn, SaveBtn } from "./ui";
 
 const BOX = "rounded border border-line bg-panel2 px-1.5 py-1 text-xs text-cloud focus:border-gold";
 
-function Num({ label, title, value, onChange, step = "any", w = "w-20", suffix }: {
-  label: string; title: string; value: number; onChange: (v: number) => void; step?: string; w?: string; suffix?: string;
+function Num({ label, title, value, onChange, step, w = "w-20", suffix }: {
+  label: string; title: string; value: number; onChange: (v: number) => void; step: string; w?: string; suffix?: string; // step:上下方向键一次改多少
 }) {
   return (
     <label className="flex items-center gap-1" title={title}>
@@ -52,11 +52,11 @@ export default function MarketBar() {
             {PAIRS.map((p) => <option key={p.symbol} value={p.symbol}>{p.symbol}</option>)}
           </select>
         </label>
-        <Num label="S" title={`即期:1 ${conv.base} 兑多少 ${conv.quote}`} value={mkt.S} onChange={(v) => setMkt({ S: v })} />
-        <Num label={`rd ${conv.quote}`} title={`本币 ${conv.quote} 利率 %(连续复利)`} value={pct(mkt.rd)} onChange={(v) => setMkt({ rd: v / 100 })} w="w-16" suffix="%" />
-        <Num label={`rf ${conv.base}`} title={`外币 ${conv.base} 利率 %(连续复利)`} value={pct(mkt.rf)} onChange={(v) => setMkt({ rf: v / 100 })} w="w-16" suffix="%" />
-        <Num label="σ" title="ATM 波动率 %" value={pct(mkt.sigma)} onChange={(v) => setMkt({ sigma: v / 100 })} w="w-16" suffix="%" />
-        <Num label="T" title="期限(年)" value={mkt.T} onChange={(v) => setMkt({ T: v })} suffix="年" />
+        <Num label="S" title={`即期:1 ${conv.base} 兑多少 ${conv.quote}`} value={mkt.S} onChange={(v) => setMkt({ S: v })} step={String(10 ** -conv.spotPrecision)} />
+        <Num label={`rd ${conv.quote}`} title={`本币 ${conv.quote} 利率 %(连续复利)`} value={pct(mkt.rd)} onChange={(v) => setMkt({ rd: v / 100 })} step="0.01" w="w-16" suffix="%" />
+        <Num label={`rf ${conv.base}`} title={`外币 ${conv.base} 利率 %(连续复利)`} value={pct(mkt.rf)} onChange={(v) => setMkt({ rf: v / 100 })} step="0.01" w="w-16" suffix="%" />
+        <Num label="σ" title="ATM 波动率 %" value={pct(mkt.sigma)} onChange={(v) => setMkt({ sigma: v / 100 })} step="0.05" w="w-16" suffix="%" />
+        <Num label="T" title="期限(年)" value={mkt.T} onChange={(v) => setMkt({ T: v })} step="0.01" suffix="年" />
         <select value="" aria-label="期限速选" onChange={(e) => { const t = TENORS.find((x) => x.label === e.target.value); if (t) setMkt({ T: +(t.days / 365).toFixed(6) }); }}
           className={BOX}>
           <option value="">期限</option>

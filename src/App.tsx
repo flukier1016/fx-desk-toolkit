@@ -89,6 +89,11 @@ export default function App() {
     window.addEventListener("hashchange", h);
     return () => window.removeEventListener("hashchange", h);
   }, []);
+  useEffect(() => { // 光标停在数字框里时,浏览器拿滚轮改数;先让它失去焦点,滚轮就只滚页面
+    const h = ({ target: el }: WheelEvent) => { if (el instanceof HTMLInputElement && el.type === "number" && el === document.activeElement) el.blur(); };
+    document.addEventListener("wheel", h, { capture: true, passive: true });
+    return () => document.removeEventListener("wheel", h, { capture: true });
+  }, []);
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
       if (!e.altKey || e.ctrlKey || e.metaKey || (e.key !== "ArrowRight" && e.key !== "ArrowLeft")) return;

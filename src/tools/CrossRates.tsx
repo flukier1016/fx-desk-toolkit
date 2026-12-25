@@ -87,8 +87,8 @@ export default function CrossRates() {
 
       <Card title="三角套利">
         <div className="grid grid-cols-2 gap-3">
-          <Field label={`${base}/${quote} 直接买价`} value={dq.bid} onChange={(v) => setDirect((s) => ({ ...s, [pair]: { ...dq, bid: v } }))} min={0} placeholder={x ? fmt(x.bid, d).replace(/,/g, "") : ""} />
-          <Field label={`${base}/${quote} 直接卖价`} value={dq.ask} onChange={(v) => setDirect((s) => ({ ...s, [pair]: { ...dq, ask: v } }))} min={0} placeholder={x ? fmt(x.ask, d).replace(/,/g, "") : ""} />
+          <Field label={`${base}/${quote} 直接买价`} value={dq.bid} onChange={(v) => setDirect((s) => ({ ...s, [pair]: { ...dq, bid: v } }))} step={unit.toFixed(d)} min={0} placeholder={x ? fmt(x.bid, d).replace(/,/g, "") : ""} />
+          <Field label={`${base}/${quote} 直接卖价`} value={dq.ask} onChange={(v) => setDirect((s) => ({ ...s, [pair]: { ...dq, ask: v } }))} step={unit.toFixed(d)} min={0} placeholder={x ? fmt(x.ask, d).replace(/,/g, "") : ""} />
         </div>
         {hasDirect && dq.bid > dq.ask && <Errors items={["直接报价的买价高于卖价,是不是填反了"]} />}
         <div className="mt-2">

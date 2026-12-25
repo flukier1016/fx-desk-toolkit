@@ -80,7 +80,7 @@ export default function DigitalTouch() {
         </div>
         <Errors items={errs} />
         {ok && <SmileNote smile={smile} />}
-        <VvNote vv={vv} />
+        <VvNote vv={vv} of="触碰的" />
       </Card>
 
       <Card title="到期数字">

@@ -36,8 +36,9 @@ export default function Structures() {
   const [{ id, dir, levels }, setSt] = useState<Saved>(() => load(KEY, parse, { id: "range", dir: "buy", levels: {} }));
   useEffect(() => save(KEY, { id, dir, levels }), [id, dir, levels]);
   const setId = (v: StructId) => setSt((x) => ({ ...x, id: v })), setDir = (v: Dir) => setSt((x) => ({ ...x, dir: v }));
-  const F = fwd(S, rd, rf, T), at = (k: number) => +(F * Math.exp((dir === "buy" ? 1 : -1) * k * sigma * Math.sqrt(T))).toFixed(prec);
-  const slot = `${mkt.pair}|${dir}`, own = levels[slot] ?? {}, { K = at(0.4), cap = at(1.5), B = at(2) } = own;
+  const F = fwd(S, rd, rf, T), at = (k: number, x = F) => +(x * Math.exp((dir === "buy" ? 1 : -1) * k * sigma * Math.sqrt(T))).toFixed(prec);
+  const beyond = dir === "buy" ? Math.max : Math.min; // 障碍还要在现价外侧:利差大时,远期外两个标准差可能仍在现价里侧
+  const slot = `${mkt.pair}|${dir}`, own = levels[slot] ?? {}, { K = at(0.4), cap = at(1.5), B = beyond(at(2), at(1, S)) } = own;
   const set = (patch: Levels) => setSt((x) => ({ ...x, levels: { ...x.levels, [slot]: { ...x.levels[slot], ...patch } } }));
 
   const smile = useMemo(() => pairSmile(mkt.pair, { S, rd, rf, T, sigma, rr25, bf25 }), [mkt.pair, S, rd, rf, T, sigma, rr25, bf25]);

@@ -31,15 +31,16 @@ export interface Slot { v: number; S: number; own?: boolean }
 /** 回到这一页时用什么数:自己填过的原样留着;没动过的默认值,离开期间即期变了就按新行情重新取 */
 export const recall = (slot: Slot | undefined, S: number): number | undefined => (slot && (slot.own || slot.S === S) ? slot.v : undefined);
 /** 只改一个货币对的那一份,别的不动 */
-export const keepFor = (memo: Record<string, number>, pair: string, x: number): Record<string, number> => ({ ...memo, [pair]: x });
+export const keepFor = (memo: Record<string, number>, at: string, x: number): Record<string, number> => ({ ...memo, [at]: x });
 /** 量纲跟着货币对走的本地参数(行权价、障碍…):每个货币对各记一份,第一次用到时按该货币对的即期取初值。
- *  共用一份的话,USDCNY 的 K=7.25 会被拿去和 USDJPY 的 S=155 一起定价 */
-export function usePairParam(key: string, init: (m: MarketState) => number): [number, (v: number) => void] {
+ *  共用一份的话,USDCNY 的 K=7.25 会被拿去和 USDJPY 的 S=155 一起定价。
+ *  filed 是该货币对存档里的值(没有就是 null);第三个返回值说明这个数是不是使用者自己填的,要存档的只有这种 */
+export function usePairParam(key: string, init: (m: MarketState) => number, filed: number | null = null): [number, (v: number) => void, boolean] {
   const { mkt } = useMarket(), at = `${key}.${mkt.pair}`, slot = () => pages.get(at) as Slot | undefined;
-  const first = () => recall(slot(), mkt.S) ?? init(mkt);
-  const [memo, set] = useState<Record<string, number>>(() => ({ [mkt.pair]: first() }));
-  const seen = mkt.pair in memo, v = seen ? memo[mkt.pair] : first();
-  if (!seen) set(keepFor(memo, mkt.pair, v)); // 渲染期补上,React 会立即以新值重渲染
+  const first = () => recall(slot(), mkt.S) ?? filed ?? init(mkt);
+  const [memo, set] = useState<Record<string, number>>(() => ({ [at]: first() }));
+  const seen = at in memo, v = seen ? memo[at] : first();
+  if (!seen) set(keepFor(memo, at, v)); // 渲染期补上,React 会立即以新值重渲染
   useEffect(() => { pages.set(at, { ...slot(), v, S: mkt.S }); });
-  return [v, (x) => { pages.set(at, { v: x, S: mkt.S, own: true }); set((m) => keepFor(m, mkt.pair, x)); }];
+  return [v, (x) => { pages.set(at, { v: x, S: mkt.S, own: true }); set((m) => keepFor(m, at, x)); }, slot()?.own ?? filed !== null];
 }

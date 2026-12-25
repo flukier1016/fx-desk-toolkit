@@ -13,8 +13,8 @@ import { Card, Errors, Field, Note, Row, Seg, SmileNote, Table, VvNote } from ".
 import { Legend, LineChart } from "../components/chart";
 
 type Mon = "continuous" | "discrete";
-const KEY = "fx-barrier-v3";
-interface Saved { pair: string; cp: CP; ud: UpDown; io: InOut; mon: Mon; mObs: number; K: number | null; B: number | null; rebate: number }
+const KEY = "fx-barrier-v3", KEY_V2 = "fx-barrier-v2"; // v2 没记货币对,只认里面的方向和监控方式,K、B 不认
+interface Saved { pair: string; cp: CP; ud: UpDown; io: InOut; mon: Mon; mObs: number; K: number | null; B: number | null; rebate: number } // K、B 没动过就存 null,下次打开按当时的即期取
 const EMPTY: Saved = { pair: "", cp: "call", ud: "down", io: "out", mon: "continuous", mObs: 63, K: null, B: null, rebate: 0 };
 const parse = (r: unknown): Saved | null => isRecord(r) ? {
   pair: typeof r.pair === "string" ? r.pair : "", cp: oneOf(r.cp, ["call", "put"]) ?? "call", ud: oneOf(r.ud, ["down", "up"]) ?? "down",
@@ -27,20 +27,14 @@ export default function BarrierPricer() {
   const { S, rd, rf, sigma, T, rr25, bf25, notional } = mkt;
   const conv = pairConv(mkt.pair), prec = conv.spotPrecision, step = String(10 ** -prec);
 
-  const [init] = useState(() => load(KEY, parse, EMPTY));
-  const kept = (m: { pair: string }, v: number | null) => (init.pair === m.pair ? v : null); // 存档的 K、B 只属于当时的货币对
+  const [init] = useState(() => load(KEY, parse, load(KEY_V2, parse, EMPTY)));
+  const filed = init.pair === mkt.pair ? init : EMPTY; // 存档的数只属于当时的货币对,障碍还只属于当时的方向
   const [cp, setCp] = useState<CP>(init.cp), [ud, setUd] = useState<UpDown>(init.ud), [io, setIo] = useState<InOut>(init.io);
-  const [K, setK] = usePairParam("barrier.K", (m) => kept(m, init.K) ?? +m.S.toFixed(pairConv(m.pair).spotPrecision));
-  const [B, setB] = usePairParam("barrier.B", (m) => kept(m, init.B) ?? +(m.S * (ud === "up" ? 1.03 : 0.97)).toFixed(pairConv(m.pair).spotPrecision));
-  const [rebate, setRebate] = usePairParam("barrier.rebate", (m) => kept(m, init.rebate) ?? 0);
+  const [K, setK, ownK] = usePairParam("barrier.K", (m) => +m.S.toFixed(prec), filed.K);
+  const [B, setB, ownB] = usePairParam(`barrier.B.${ud}`, (m) => +(m.S * (ud === "up" ? 1.03 : 0.97)).toFixed(prec), init.ud === ud ? filed.B : null); // 上下两个方向各记一个
+  const [rebate, setRebate] = usePairParam("barrier.rebate", () => 0, filed.rebate);
   const [mon, setMon] = useState<Mon>(init.mon), [mObs, setMObs] = useState(init.mObs);
-  useEffect(() => save(KEY, { pair: mkt.pair, cp, ud, io, K, B, rebate, mon, mObs }), [mkt.pair, cp, ud, io, K, B, rebate, mon, mObs]);
-
-  // 换方向、换货币对之后障碍落在另一侧,就镜像过去,否则一点“向上”就报错
-  const mirror = (v: UpDown) => { if (S > 0 && B > 0 && (v === "down" ? B >= S : B <= S)) setB(+((S * S) / B).toFixed(prec)); };
-  const flip = (v: UpDown) => { setUd(v); mirror(v); };
-  const [seen, setSeen] = useState(mkt.pair);
-  if (seen !== mkt.pair) { setSeen(mkt.pair); mirror(ud); }
+  useEffect(() => save(KEY, { pair: mkt.pair, cp, ud, io, K: ownK ? K : null, B: ownB ? B : null, rebate, mon, mObs }), [mkt.pair, cp, ud, io, K, B, ownK, ownB, rebate, mon, mObs]);
 
   const m = Math.max(1, Math.round(mObs)), obs = mon === "discrete" ? m : undefined;
   const errs = marketErrors(mkt);
@@ -83,7 +77,7 @@ export default function BarrierPricer() {
       <Card title="合约">
         <div className="grid gap-2 sm:grid-cols-3">
           <Seg label="期权方向" value={cp} onChange={setCp} options={[{ value: "call", label: "Call" }, { value: "put", label: "Put" }]} />
-          <Seg label="障碍方向" value={ud} onChange={flip} options={[{ value: "down", label: "向下" }, { value: "up", label: "向上" }]} />
+          <Seg label="障碍方向" value={ud} onChange={setUd} options={[{ value: "down", label: "向下" }, { value: "up", label: "向上" }]} />
           <Seg label="敲入或敲出" value={io} onChange={setIo} options={[{ value: "out", label: "敲出" }, { value: "in", label: "敲入" }]} />
         </div>
         <div className="mt-3 grid grid-cols-2 gap-3">

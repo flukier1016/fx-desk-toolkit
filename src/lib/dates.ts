@@ -8,7 +8,8 @@ export function parseIso(s: string): number {
   const t = Date.UTC(+m[1], +m[2] - 1, +m[3]);
   return toIso(t) === s ? t : NaN;
 }
-export const toIso = (day: number): string => (Number.isFinite(day) ? new Date(day).toISOString().slice(0, 10) : "");
+/** 超出 Date 能表示的范围(约 ±27 万年)也返回空串,不抛异常 */
+export const toIso = (day: number): string => (Math.abs(day) <= 8.64e15 ? new Date(day).toISOString().slice(0, 10) : "");
 export const addDays = (day: number, n: number): number => day + n * DAY;
 export const diffDays = (from: number, to: number): number => Math.round((to - from) / DAY);
 /** 0 = 周日 … 6 = 周六 */

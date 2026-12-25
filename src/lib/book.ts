@@ -15,7 +15,7 @@ export interface Position {
   K: number;
   sigma: number;     // 成交波动率(小数)
   notional: number;  // 外币名义
-  expiry?: string;   // 到期日 YYYY-MM-DD;没填就跟随全局期限 T
+  expiry?: string;   // 到期日 YYYY-MM-DD;没填就跟随全局期限 T,填了但读不懂则不估值
   note: string;
 }
 
@@ -37,7 +37,7 @@ export function parseBook(raw: unknown, mkt: { pair: string; S: number }, now: n
       id: p.id, side: p.side, cp: p.cp, K: p.K, sigma: p.sigma, notional: p.notional,
       ts: typeof p.ts === "number" ? p.ts : now,
       pair: PAIRS.some((x) => x.symbol === p.pair) ? (p.pair as string) : guessPair(p.K, mkt),
-      expiry: typeof p.expiry === "string" && Number.isFinite(parseIso(p.expiry)) ? p.expiry : undefined,
+      expiry: typeof p.expiry === "string" && p.expiry ? (Number.isFinite(parseIso(p.expiry.slice(0, 10))) ? p.expiry.slice(0, 10) : p.expiry) : undefined,
       note: typeof p.note === "string" ? p.note : "",
     }];
   });
@@ -68,9 +68,10 @@ export function valueBook(book: Position[], m: BookMarket, today: number, vol: "
     if (days < 0) return { p, status: "expired", days, risk: null };
     const inp = { S: m.S, K: p.K, rd: m.rd, rf: m.rf, sigma: vol === "trade" ? p.sigma : m.sigma, T: days / 365 };
     const g = gk(p.cp, inp), n = (p.side === "buy" ? 1 : -1) * p.notional;
+    const spike = (x: number) => (days === 0 && !Number.isFinite(x) ? 0 : x); // 到期当天 S 恰等于 K:gamma、theta 是尖峰,记 0,不让整笔掉出合计
     const risk: Risk = {
-      pv: n * g.price, delta: n * g.deltaSpot, gamma: n * g.gamma * m.S * 0.01,
-      vega: n * g.vegaPct, theta: n * g.thetaDay, vanna: days > 0 ? n * vanna(inp) * 0.01 : 0,
+      pv: n * g.price, delta: n * g.deltaSpot, gamma: n * spike(g.gamma) * m.S * 0.01,
+      vega: n * g.vegaPct, theta: n * spike(g.thetaDay), vanna: days > 0 ? n * vanna(inp) * 0.01 : 0,
     };
     return KEYS.every((k) => Number.isFinite(risk[k])) ? { p, status: "live", days, risk } : { p, status: "bad", days, risk: null };
   });

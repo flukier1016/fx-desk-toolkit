@@ -4,7 +4,7 @@
  *  敲入和敲出各走各的分解,不互相用平价倒推;否则“KI+KO=香草”只是恒真式,查不出错。
  */
 import { expPhi } from "./norm";
-import { gkPrice, fwd, type CP } from "./gk";
+import { gk, gkPrice, fwd, type CP } from "./gk";
 import { oneTouch, noTouch } from "./digital";
 
 export type InOut = "out" | "in";
@@ -96,16 +96,22 @@ export function barrierPrice(
 
 export interface BarrierGreeks { price: number; delta: number; gamma: number; vegaPct: number; }
 
-/** 差分希腊字母。即期步长取 S 的万分之一;差分点越过障碍会把“已敲出”的价格混进来,离障碍太近时步长缩到距离的一半 */
+/** 差分希腊字母。即期步长取 S 的万分之一,低波动短期限时不超过一个标准差的 2%;差分点越过障碍会把“已敲出”的价格混进来,
+ *  离障碍太近时步长缩到距离的一半 */
 export function barrierGreeks(cp: CP, ud: UpDown, io: InOut, c: BarrierCtx, discreteObs?: number): BarrierGreeks {
+  if (touched(ud, c.S, c.B)) { // 已经触碰:敲出不再有风险,敲入就是香草
+    const g = gk(cp, c), live = io === "in" ? 1 : 0;
+    return { price: barrierPrice(cp, ud, io, c), delta: live * g.deltaSpot, gamma: live && g.gamma, vegaPct: live * g.vegaPct };
+  }
   const f = (S: number, sigma = c.sigma) => {
     // 离散监控的障碍平移只跟初始现价的方向有关,差分时不能让它随 S 换边
-    const B = discreteObs && !touched(ud, c.S, c.B) ? bgkAdjustedBarrier(c.B, c.S, sigma, c.T, discreteObs) : c.B;
+    const B = discreteObs ? bgkAdjustedBarrier(c.B, c.S, sigma, c.T, discreteObs) : c.B;
     return barrierPrice(cp, ud, io, { ...c, S, sigma, B });
   };
-  const eff = discreteObs && !touched(ud, c.S, c.B) ? bgkAdjustedBarrier(c.B, c.S, c.sigma, c.T, discreteObs) : c.B;
+  const eff = discreteObs ? bgkAdjustedBarrier(c.B, c.S, c.sigma, c.T, discreteObs) : c.B;
   const gap = Math.abs(eff - c.S);
-  const h = Math.min(c.S * 1e-4, gap > 0 ? gap / 2 : Infinity), dv = Math.min(1e-4, c.sigma / 2);
+  const sd = c.S * c.sigma * Math.sqrt(c.T);
+  const h = Math.min(c.S * 1e-4, sd > 0 ? 0.02 * sd : Infinity, gap > 0 ? gap / 2 : Infinity), dv = Math.min(1e-4, c.sigma / 2);
   const p0 = f(c.S), up = f(c.S + h), dn = f(c.S - h);
   return {
     price: p0, delta: (up - dn) / (2 * h), gamma: (up - 2 * p0 + dn) / (h * h),

@@ -53,7 +53,8 @@ export function payoffStats(legs: Leg[], m: Mkt): PayoffStats {
   const prem = priceStrategy(legs, m).price;
   const at = (x: number) => legs.reduce((a, l) => a + l.qty * Math.max(l.cp === "call" ? x - l.K : l.K - x, 0), 0) - prem;
   const xs = [0, ...new Set(legs.map((l) => l.K))].sort((a, b) => a - b), ys = xs.map(at);
-  const slope = legs.reduce((a, l) => a + (l.cp === "call" ? l.qty : 0), 0);
+  const net = legs.reduce((a, l) => a + (l.cp === "call" ? l.qty : 0), 0);
+  const slope = Math.abs(net) > 1e-12 * legs.reduce((a, l) => a + Math.abs(l.qty), 0) ? net : 0; // 0.1 + 0.2 − 0.3 ≠ 0:浮点残差会造出一个天文数字的平衡点
   const eps = 1e-12 * Math.max(1, ...ys.map(Math.abs)), roots: number[] = [];
   for (let i = 0; i < xs.length; i++) {
     if (Math.abs(ys[i]) <= eps) { roots.push(xs[i]); continue; }
@@ -62,7 +63,7 @@ export function payoffStats(legs: Leg[], m: Mkt): PayoffStats {
   const last = ys.length - 1;
   if (ys[last] * slope < 0 && Math.abs(ys[last]) > eps) roots.push(xs[last] - ys[last] / slope);
   return {
-    breakevens: roots, maxGain: slope > 1e-12 ? Infinity : Math.max(...ys), maxLoss: slope < -1e-12 ? -Infinity : Math.min(...ys),
+    breakevens: roots, maxGain: slope > 0 ? Infinity : Math.max(...ys), maxLoss: slope < 0 ? -Infinity : Math.min(...ys),
   };
 }
 

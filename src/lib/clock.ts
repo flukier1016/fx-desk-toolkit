@@ -77,7 +77,7 @@ export const KEY_TIMES: KeyTime[] = [
   { id: "cny-night", label: "在岸夜盘收盘", tz: "Asia/Shanghai", at: 3 * 60, group: "cny", lateNight: true },
   { id: "tokyo-fix", label: "东京定盘", tz: "Asia/Tokyo", at: 9 * 60 + 55, group: "global" },
   { id: "tokyo-cut", label: "东京期权到期", tz: "Asia/Tokyo", at: 15 * 60, group: "global" },
-  { id: "ecb-fix", label: "ECB 参考价采集", tz: "Europe/Berlin", at: 14 * 60 + 15, group: "global" },
+  { id: "ecb-fix", label: "ECB 参考价采集", tz: "Europe/Berlin", at: 14 * 60 + 10, group: "global" },
   { id: "us-data", label: "美国数据常见时点", tz: "America/New_York", at: 8 * 60 + 30, group: "global" },
   { id: "ny-cut", label: "纽约期权到期", tz: "America/New_York", at: 10 * 60, group: "global" },
   { id: "ldn-fix", label: "伦敦 4 点定盘", tz: "Europe/London", at: 16 * 60, group: "global" },

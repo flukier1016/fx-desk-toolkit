@@ -14,7 +14,7 @@ describe("日历日运算", () => {
   it("ISO 往返;不存在的日期和错误格式返回 NaN", () => {
     for (const s of ["2026-12-25", "2024-02-29", "2027-01-01"]) expect(toIso(day(s))).toBe(s);
     for (const s of ["2026-02-30", "2025-02-29", "2026-13-01", "26-1-1", ""]) expect(day(s)).toBeNaN();
-    expect(toIso(NaN)).toBe("");
+    expect(toIso(NaN)).toBe(""); expect(toIso(Infinity)).toBe(""); expect(toIso(9e15)).toBe(""); // Date 装不下的日子不抛异常,否则整页打不开
   });
   it("加月:目标月没有这一天取月末,跨年和负数都对", () => {
     const add = (s: string, n: number) => toIso(addMonths(day(s), n));
@@ -62,8 +62,9 @@ describe("头寸簿估值", () => {
   it("读档:旧版没有货币对的头寸按行权价归类,坏行丢弃", () => {
     expect(guessPair(7.3, m)).toBe("USDCNY"); expect(guessPair(150, m)).toBe("USDJPY"); expect(guessPair(1.1, m)).toBe("EURUSD");
     const { pair: _p, expiry: _e, ...old } = pos();
-    const got = parseBook([old, { ...pos(), K: null }, null, 3, { ...pos(), cp: "x" }, { ...pos(), expiry: "2026-02-30" }], m, 5);
-    expect(got.map((p) => [p.pair, p.expiry])).toEqual([["USDCNY", undefined], ["USDCNY", undefined]]);
+    const got = parseBook([old, { ...pos(), K: null }, null, 3, { ...pos(), cp: "x" }, { ...pos(), expiry: "2026-02-30" }, { ...pos(), expiry: "2026-12-20T00:00:00Z" }], m, 5);
+    expect(got.map((p) => [p.pair, p.expiry])).toEqual([["USDCNY", undefined], ["USDCNY", "2026-02-30"], ["USDCNY", "2026-12-20"]]);
+    expect(valueBook(got, m, now).map((r) => r.status)).toEqual(["live", "bad", "expired"]); // 读不懂的到期日不估值,不能当成“跟随 T”悄悄算进合计
     expect(parseBook({}, m, 5)).toEqual([]);
   });
 });

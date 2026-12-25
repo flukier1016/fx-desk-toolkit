@@ -1,9 +1,9 @@
 /** 微笑曲线:ATM / RR / BF 三点(可加 10Δ)→ 锚点行权价 → SABR 与 PCHIP 两条插值 */
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { pchip, smileNodes, type SmileQuotes } from "../lib/smile";
 import { buildSmile } from "../lib/surface";
 import { strikeFromDelta, type DeltaConv } from "../lib/gk";
-import { useMarket } from "../state/useMarket";
+import { useKept, useMarket } from "../state/useMarket";
 import { marketErrors, PRICING, type MarketState } from "../lib/marketState";
 import { ATM_LABEL, BF_LABEL, CONV_LABEL, CONVS, defaultDelta, pairConv, type AtmConv, type BfConv } from "../lib/conventions";
 import { fmt, fmtPct, fmtSigned } from "../lib/format";
@@ -17,9 +17,9 @@ export default function SmileBuilder() {
   const c = pairConv(mkt.pair), prec = c.spotPrecision;
   const { S, rd, rf, T, sigma, rr25, bf25, rr10, bf10 } = mkt;
 
-  const [use10, setUse10] = useState(false);
-  const [axis, setAxis] = useState<"K" | "delta">("K");
-  const [picked, setPicked] = useState<{ pair: string; conv?: DeltaConv; atm?: AtmConv; bf?: BfConv }>({ pair: mkt.pair });
+  const [use10, setUse10] = useKept("smile.use10", false);
+  const [axis, setAxis] = useKept<"K" | "delta">("smile.axis", "K");
+  const [picked, setPicked] = useKept<{ pair: string; conv?: DeltaConv; atm?: AtmConv; bf?: BfConv }>("smile.picked", { pair: mkt.pair });
   const own = defaultDelta(c, T), mine = picked.pair === mkt.pair ? picked : { pair: mkt.pair }; // 没手动选过就跟着货币对的惯例
   const conv = mine.conv ?? own, atm = mine.atm ?? c.atm, bf = mine.bf ?? c.bf;
 

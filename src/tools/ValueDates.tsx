@@ -4,8 +4,9 @@ import { addDays, diffDays, isWeekend, parseIso, toIso, today, weekday } from ".
 import { FWD_TENORS, inCoverage, interpPoints, isGood, isHoliday, nextGood, optionDates, pairCal, spotDate, tenorDate, type PointNode } from "../lib/calendar";
 import { HOLIDAY_END, HOLIDAY_START } from "../lib/holidays";
 import { forwardRate, swapPoints } from "../lib/cip";
-import { useMarket } from "../state/useMarket";
+import { useKept, useMarket } from "../state/useMarket";
 import { isRecord, load, num, save } from "../state/store";
+import { workday } from "../state/volterm";
 import { pairConv } from "../lib/conventions";
 import { marketErrors } from "../lib/marketState";
 import { fmt, fmtSigned, toTsv } from "../lib/format";
@@ -15,7 +16,6 @@ const SHOWN = FWD_TENORS.filter((t) => !["3W", "4M", "5M"].includes(t.label));
 const wd = (d: number) => "日一二三四五六"[weekday(d)];
 const day = (d: number) => (Number.isFinite(d) ? `${toIso(d)} 周${wd(d)}` : "—");
 const cell = (d: number) => <>{toIso(d).slice(2)}<span className="hidden sm:inline"> 周{wd(d)}</span></>;
-const workday = (d: number) => { while (isWeekend(d)) d = addDays(d, 1); return d; };
 type Edits = Record<string, Record<string, number>>; // 货币对 → 期限 → 手填的掉期点
 const KEY = "fx-dates-v1";
 const parse = (r: unknown): Edits | null => !isRecord(r) ? null :
@@ -26,7 +26,7 @@ export default function ValueDates() {
   const { S, rd, rf } = mkt;
   const c = pairConv(mkt.pair), prec = c.spotPrecision, cal = useMemo(() => pairCal(c.base, c.quote), [c]);
 
-  const [tradeIso, setTradeIso] = useState(() => toIso(workday(today())));
+  const [tradeIso, setTradeIso] = useKept("dates.trade", toIso(workday(today())));
   const [edits, setEdits] = useState<Edits>(() => load(KEY, parse, {}));
   useEffect(() => save(KEY, edits), [edits]);
   const mine = edits[mkt.pair] ?? {};
@@ -55,7 +55,7 @@ export default function ValueDates() {
     ...(typed ? own : [{ label: "即期", day: spot, pts: 0 }, { label: "SN", day: sn, pts: pts("SN", spot, sn) }, ...std.map((x) => ({ label: x.label, day: x.to, pts: theo(x.from, x.to) }))]),
   ];
 
-  const [brokenIso, setBrokenIso] = useState<string | null>(null); // null = 没动过;动过就原样留着,半截日期也不改写
+  const [brokenIso, setBrokenIso] = useKept<string | null>("dates.broken", null); // null = 没动过;动过就原样留着,半截日期也不改写
   const broken = brokenIso !== null ? parseIso(brokenIso) : ok ? nextGood(addDays(spot, 44), cal) : NaN;
   const hit = ok ? interpPoints(nodes, broken) : null, last = nodes[nodes.length - 1], horizon = std[std.length - 1]?.to ?? NaN;
   const why = (d: number) => (isWeekend(d) ? "周末" : cal.ccys.filter((k) => isHoliday(k, d)).join("、") + " 假日");

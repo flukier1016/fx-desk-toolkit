@@ -30,9 +30,9 @@ export default function BarrierPricer() {
   const [init] = useState(() => load(KEY, parse, EMPTY));
   const kept = (m: { pair: string }, v: number | null) => (init.pair === m.pair ? v : null); // 存档的 K、B 只属于当时的货币对
   const [cp, setCp] = useState<CP>(init.cp), [ud, setUd] = useState<UpDown>(init.ud), [io, setIo] = useState<InOut>(init.io);
-  const [K, setK] = usePairParam((m) => kept(m, init.K) ?? +m.S.toFixed(pairConv(m.pair).spotPrecision));
-  const [B, setB] = usePairParam((m) => kept(m, init.B) ?? +(m.S * (ud === "up" ? 1.03 : 0.97)).toFixed(pairConv(m.pair).spotPrecision));
-  const [rebate, setRebate] = usePairParam((m) => kept(m, init.rebate) ?? 0);
+  const [K, setK] = usePairParam("barrier.K", (m) => kept(m, init.K) ?? +m.S.toFixed(pairConv(m.pair).spotPrecision));
+  const [B, setB] = usePairParam("barrier.B", (m) => kept(m, init.B) ?? +(m.S * (ud === "up" ? 1.03 : 0.97)).toFixed(pairConv(m.pair).spotPrecision));
+  const [rebate, setRebate] = usePairParam("barrier.rebate", (m) => kept(m, init.rebate) ?? 0);
   const [mon, setMon] = useState<Mon>(init.mon), [mObs, setMObs] = useState(init.mObs);
   useEffect(() => save(KEY, { pair: mkt.pair, cp, ud, io, K, B, rebate, mon, mObs }), [mkt.pair, cp, ud, io, K, B, rebate, mon, mObs]);
 

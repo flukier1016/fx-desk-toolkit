@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { crossFormula, crossRate, crossSigns, crossVol, impliedCorr, triangular, type TwoWay } from "../lib/cross";
 import { fmt, fmtPct, fmtSigned } from "../lib/format";
 import { isRecord, load, numRows, oneOf, save } from "../state/store";
+import { useKept } from "../state/useMarket";
 import { Card, Errors, Field, Note, Row, Seg, Select } from "../components/ui";
 
 /** 对美元的示例报价(不是行情):中间价、点差(pips)、ATM 波动率 % */
@@ -31,7 +32,7 @@ export default function CrossRates() {
   const pa = legOf(base), pb = legOf(quote), qa = get(pa), qb = get(pb), pair = base + quote;
   const [direct, setDirect] = useState<Record<string, { bid: number; ask: number }>>(boot.direct);
   const dq = direct[pair] ?? { bid: NaN, ask: NaN };
-  const [mode, setMode] = useState<"vol" | "corr">("vol"), [own, setOwn] = useState<Record<string, { rho: number; vx: number }>>(boot.own); // 相关系数和交叉盘 σ 各货币对分开记
+  const [mode, setMode] = useKept<"vol" | "corr">("cross.mode", "vol"), [own, setOwn] = useState<Record<string, { rho: number; vx: number }>>(boot.own); // 相关系数和交叉盘 σ 各货币对分开记
   const { rho, vx } = own[pair] ?? { rho: 0.3, vx: NaN }, setRho = (v: number) => setOwn((o) => ({ ...o, [pair]: { rho: v, vx } })), setVx = (v: number) => setOwn((o) => ({ ...o, [pair]: { rho, vx: v } }));
   useEffect(() => save(KEY, { base, quote, quotes, direct, own }), [base, quote, quotes, direct, own]);
 

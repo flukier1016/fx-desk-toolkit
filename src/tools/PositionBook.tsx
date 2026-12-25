@@ -1,6 +1,6 @@
 /** 头寸簿:本地记账,按每笔自己的货币对和到期日实时重估,汇总敞口并按到期分桶 */
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useMarket, usePairParam } from "../state/useMarket";
+import { useKept, useMarket, usePairParam } from "../state/useMarket";
 import { isRecord, save } from "../state/store";
 import { BOOK_KEY, loadBook } from "../state/bookStore";
 import { pairConv, TENORS } from "../lib/conventions";
@@ -29,14 +29,14 @@ export default function PositionBook() {
   const [boot] = useState(() => { let bad = false; const book = loadBook(mkt, () => { bad = true; }); return { book, bad }; });
   const [book, setBook] = useState(boot.book);
   useEffect(() => save(BOOK_KEY, book), [book]);
-  const [vol, setVol] = useState<"trade" | "market">("trade");
+  const [vol, setVol] = useKept<"trade" | "market">("book.vol", "trade");
 
-  const [side, setSide] = useState<Position["side"]>("buy");
-  const [cp, setCp] = useState<CP>("call");
-  const [K, setK] = usePairParam((m) => m.S);
-  const [sigmaPct, setSigmaPct] = usePairParam((m) => +(m.sigma * 100).toFixed(4));
-  const [notional, setNotional] = useState(mkt.notional);
-  const [expiry, setExpiry] = useState(() => toIso(addDays(now, Math.round((mkt.T || 0.25) * 365))));
+  const [side, setSide] = useKept<Position["side"]>("book.side", "buy");
+  const [cp, setCp] = useKept<CP>("book.cp", "call");
+  const [K, setK] = usePairParam("book.K", (m) => m.S);
+  const [sigmaPct, setSigmaPct] = usePairParam("book.sigma", (m) => +(m.sigma * 100).toFixed(4));
+  const [notional, setNotional] = useKept("book.notional", mkt.notional);
+  const [expiry, setExpiry] = useKept("book.expiry", toIso(addDays(now, Math.round((mkt.T || 0.25) * 365))));
   const [note, setNote] = useState("");
   const [msg, setMsg] = useState(boot.bad ? `本机的头寸存档有读不懂的内容,没有载入;原文另存在浏览器存储的 ${BOOK_KEY}.bak` : "");
   const fileRef = useRef<HTMLInputElement>(null);

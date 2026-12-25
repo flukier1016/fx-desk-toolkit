@@ -1,7 +1,7 @@
 /** Delta ⇄ 行权价换算:四种 delta 约定并排给出,同一个 25Δ 对应四个不同的行权价 */
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { gk, strikeFromDelta, atmStrike, deltaIn, dnsKind, fwd, type CP } from "../lib/gk";
-import { useMarket, usePairParam } from "../state/useMarket";
+import { useKept, useMarket, usePairParam } from "../state/useMarket";
 import { pairConv, defaultDelta, CONV_LABEL, CONVS } from "../lib/conventions";
 import { marketErrors, PRICING } from "../lib/marketState";
 import { fmt, fmtPct } from "../lib/format";
@@ -14,9 +14,9 @@ export default function DeltaStrike() {
   const { S, rd, rf, sigma, T } = mkt;
   const pc = pairConv(mkt.pair), prec = pc.spotPrecision, own = defaultDelta(pc, T), atm = pc.atm === "atmf" ? "atmf" : dnsKind(own);
 
-  const [cp, setCp] = useState<CP>("call");
-  const [deltaPct, setDeltaPct] = useState(25);
-  const [K, setK] = usePairParam((m) => +(m.S * 1.0125).toFixed(pairConv(m.pair).spotPrecision));
+  const [cp, setCp] = useKept<CP>("delta.cp", "call");
+  const [deltaPct, setDeltaPct] = useKept("delta.pct", 25);
+  const [K, setK] = usePairParam("delta.K", (m) => +(m.S * 1.0125).toFixed(pairConv(m.pair).spotPrecision));
 
   const errs = marketErrors(mkt, PRICING), deltaOk = deltaPct > 0 && deltaPct < 100;
   const F = fwd(S, rd, rf, T);

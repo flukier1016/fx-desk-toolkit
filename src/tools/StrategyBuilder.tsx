@@ -1,6 +1,6 @@
 /** 组合策略:预设或自定义多腿,净权利金、净希腊字母、盈亏平衡点、到期与今日损益曲线 */
 import { useEffect, useMemo, useState } from "react";
-import { useMarket } from "../state/useMarket";
+import { useKept, useMarket } from "../state/useMarket";
 import { isRecord, load, loadText, num, save } from "../state/store";
 import { defaultDelta, pairConv, PAIRS } from "../lib/conventions";
 import { marketErrors, type MarketState } from "../lib/marketState";
@@ -56,7 +56,7 @@ export default function StrategyBuilder() {
   const rows = useMemo(() => st[mkt.pair] ?? [], [st, mkt.pair]);
   const setLegs = (f: (l: LegRow[]) => LegRow[]) => { setActive(null); setSt((s) => ({ ...s, [mkt.pair]: f(s[mkt.pair] ?? []) })); };
   const [active, setActive] = useState<string | null>(null);
-  const [useSmile, setUseSmile] = useState(false);
+  const [useSmile, setUseSmile] = useKept("strategy.useSmile", false);
   useEffect(() => save(KEY, Object.fromEntries(Object.entries(st).map(([p, legs]) => [p, legs.map(({ cp, K, qty, sigmaPct }) => ({ cp, K, qty, sigmaPct }))]))), [st]);
 
   const smile = useMemo(() => (useSmile ? pairSmile(mkt.pair, { S, rd, rf, T, sigma, rr25, bf25 }) : null), [useSmile, mkt.pair, S, rd, rf, T, sigma, rr25, bf25]);

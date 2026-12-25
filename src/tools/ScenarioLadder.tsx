@@ -34,7 +34,7 @@ export default function ScenarioLadder() {
   const [s, setS] = useState<Saved>(() => load(KEY, parse, DEFAULTS));
   const set = (patch: Partial<Saved>) => setS((x) => ({ ...x, ...patch }));
   useEffect(() => save(KEY, s), [s]);
-  const [K, setK] = usePairParam((m) => m.S);
+  const [K, setK] = usePairParam("ladder.K", (m) => m.S);
 
   const hs = half(s.spotN, 10), hv = half(s.volN, 6), volStep = s.volStepPts ?? autoVolStep(sigma);
   const errs = marketErrors(mkt);

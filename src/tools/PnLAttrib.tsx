@@ -1,8 +1,8 @@
 /** 损益归因:把一天的损益拆到 delta、gamma、vega、vanna、volga、theta、carry,期权模式再和全重估比残差 */
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { gk, vanna, volga, type CP, type GKInputs } from "../lib/gk";
 import { pnlAttribution, type PnLBreakdown } from "../lib/pnl";
-import { useMarket, usePairParam } from "../state/useMarket";
+import { useKept, useMarket, usePairParam } from "../state/useMarket";
 import { pairConv } from "../lib/conventions";
 import { marketErrors } from "../lib/marketState";
 import { fmt, fmtPct, fmtSigned, plain, toTsv } from "../lib/format";
@@ -38,13 +38,13 @@ export default function PnLAttrib() {
   const { S, rd, rf, sigma, T, notional } = mkt;
   const c = pairConv(mkt.pair), prec = c.spotPrecision;
 
-  const [mode, setMode] = useState<Mode>("option");
-  const [cp, setCp] = useState<CP>("call");
-  const [K, setK] = usePairParam((m) => m.S);
+  const [mode, setMode] = useKept<Mode>("pnl.mode", "option");
+  const [cp, setCp] = useKept<CP>("pnl.cp", "call");
+  const [K, setK] = usePairParam("pnl.K", (m) => m.S);
   // 手填的希腊字母:没改过就用当前市场的平值看涨当起点,改过的按货币对各记一份
-  const [edits, setEdits] = useState<Record<string, ManualGreeks>>({});
-  const g = edits[mkt.pair] ?? atmGreeks(mkt), setG = (v: ManualGreeks) => setEdits((e) => ({ ...e, [mkt.pair]: v }));
-  const [pips, setPips] = useState(-200), [dSig, setDSig] = useState(0.3), [days, setDays] = useState(1);
+  const [edits, setEdits] = useKept<Record<string, ManualGreeks>>("pnl.greeks", {});
+  const g = edits[mkt.pair] ?? atmGreeks(mkt), setG = (v: ManualGreeks) => setEdits({ ...edits, [mkt.pair]: v });
+  const [pips, setPips] = useKept("pnl.pips", -200), [dSig, setDSig] = useKept("pnl.dSig", 0.3), [days, setDays] = useKept("pnl.days", 1);
 
   const dS = pips / c.pipFactor, dSigma = dSig / 100;
   const errs = marketErrors(mkt);

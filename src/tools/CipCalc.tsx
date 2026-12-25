@@ -1,7 +1,7 @@
 /** 掉期点与 CIP(抵补利率平价):由利差推远期,由市场掉期点反推隐含利率与交叉货币基差 */
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { contToSimple, forwardRate, fxBasis, impliedRd, impliedRf, simpleToCont, swapPoints } from "../lib/cip";
-import { useMarket, usePairParam } from "../state/useMarket";
+import { useKept, useMarket, usePairParam } from "../state/useMarket";
 import { mmBasis, pairConv, TENORS, type DayBasis } from "../lib/conventions";
 import { marketErrors } from "../lib/marketState";
 import { fmt, fmtPct, fmtSigned } from "../lib/format";
@@ -19,13 +19,12 @@ export default function CipCalc() {
 
   const F = forwardRate(S, rd, rf, T, "continuous"), pts = swapPoints(S, F, c.pipFactor);
 
-  const [mode, setMode] = useState<"points" | "F">("points");
-  const [quoteStyle, setStyle] = useState<"cont" | "mm">("mm");
-  const [mktPts, setMktPts] = usePairParam(() => NaN);
-  const [mktF, setMktF] = usePairParam(() => NaN);
-  const [bd, setBd] = useState<DayBasis>("ACT/360"), [bf, setBf] = useState<DayBasis>("ACT/360");
-  const [seen, setSeen] = useState("");
-  if (seen !== mkt.pair) { setSeen(mkt.pair); setBd(mmBasis(c.quote)); setBf(mmBasis(c.base)); } // 换货币对带出两边各自的基准
+  const [mode, setMode] = useKept<"points" | "F">("cip.mode", "points");
+  const [quoteStyle, setStyle] = useKept<"cont" | "mm">("cip.style", "mm");
+  const [mktPts, setMktPts] = usePairParam("cip.points", () => NaN);
+  const [mktF, setMktF] = usePairParam("cip.F", () => NaN);
+  const [picked, pick] = useKept<Record<string, DayBasis>>("cip.basis", {}); // 天数基准跟着币种走,没改过就用该币种的惯例
+  const basisOf = (ccy: string) => picked[ccy] ?? mmBasis(ccy), bd = basisOf(c.quote), bf = basisOf(c.base);
 
   const typed = mode === "points" ? mktPts : mktF, given = Number.isFinite(typed);
   const Fm = !given ? F : mode === "points" ? S + mktPts / c.pipFactor : mktF;
@@ -70,9 +69,9 @@ export default function CipCalc() {
       <Card title="货币市场利率" className="md:col-span-2">
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
           <Field label={`${c.quote} 单利 ${fmt(days, 0)} 天`} suffix="%" step="0.01" value={+(contToSimple(rd, days, bd) * 100).toFixed(6)} onChange={(v) => setMkt({ rd: simpleToCont(v / 100, days, bd) })} />
-          <Select label={`${c.quote} 天数基准`} value={bd} onChange={setBd} options={BASIS} />
+          <Select label={`${c.quote} 天数基准`} value={bd} onChange={(v) => pick({ ...picked, [c.quote]: v })} options={BASIS} />
           <Field label={`${c.base} 单利 ${fmt(days, 0)} 天`} suffix="%" step="0.01" value={+(contToSimple(rf, days, bf) * 100).toFixed(6)} onChange={(v) => setMkt({ rf: simpleToCont(v / 100, days, bf) })} />
-          <Select label={`${c.base} 天数基准`} value={bf} onChange={setBf} options={BASIS} />
+          <Select label={`${c.base} 天数基准`} value={bf} onChange={(v) => pick({ ...picked, [c.base]: v })} options={BASIS} />
         </div>
         <Note>在这里按存款报价填,会换算成连续复利写进顶部参数栏,全站用同一个远期。</Note>
       </Card>

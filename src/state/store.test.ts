@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BOOK_KEY, loadBook } from "./bookStore";
 import { isRecord, load, loadText, num, numRows, save } from "./store";
-import { keepFor } from "./useMarket";
+import { keepFor, recall } from "./useMarket";
 
 const mem = new Map<string, string>();
 beforeEach(() => { mem.clear(); vi.stubGlobal("localStorage", { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v) }); });
@@ -38,6 +38,10 @@ describe("本地存档", () => {
     expect(loadBook({ pair: "USDCNY", S: 7.2 }, bad)).toEqual([]); expect(bad).toHaveBeenCalledTimes(1); expect(mem.get(`${BOOK_KEY}.bak`)).toBe('{"x":1}');
   });
   it("分货币对的参数:改一个,别的货币对那一份还在", () => expect(keepFor({ USDCNY: 7.25, USDJPY: 150 }, "USDJPY", 155)).toEqual({ USDCNY: 7.25, USDJPY: 155 }));
+  it("切走再回来:自己填的原样留着(清空也算);没动过的,离开期间即期没变才留着", () => {
+    expect(recall({ v: 7.05, S: 7.2, own: true }, 7.5)).toBe(7.05); expect(recall({ v: NaN, S: 7.2, own: true }, 7.5)).toBeNaN();
+    expect(recall({ v: 7.2, S: 7.2 }, 7.2)).toBe(7.2); expect(recall({ v: 7.2, S: 7.2 }, 7.5)).toBeUndefined(); expect(recall(undefined, 7.2)).toBeUndefined();
+  });
   it("浏览器禁用存储时不抛异常", () => {
     const deny = () => { throw new Error("SecurityError"); };
     vi.stubGlobal("localStorage", { getItem: deny, setItem: deny });

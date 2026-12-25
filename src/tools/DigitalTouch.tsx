@@ -1,7 +1,7 @@
 /** 数字与触碰期权:到期数字、单边触碰/不触碰、双边不触碰;赔付货币和支付时点都可选。
  *  价格都计入微笑:数字用微笑的斜率,触碰类用 vanna-volga;同时给出只用 ATM 波动率的理论价 TV */
-import { useMemo, useState } from "react";
-import { useMarket, usePairParam } from "../state/useMarket";
+import { useMemo } from "react";
+import { useKept, useMarket, usePairParam } from "../state/useMarket";
 import { pairConv } from "../lib/conventions";
 import { marketErrors } from "../lib/marketState";
 import { assetDigital, cashDigital, doubleNoTouch, noTouch, oneTouch, smileDigital, type PayCcy, type PayTiming } from "../lib/digital";
@@ -19,14 +19,14 @@ export default function DigitalTouch() {
   const { S, rd, rf, sigma, T, rr25, bf25, notional } = mkt;
   const c = pairConv(mkt.pair), prec = c.spotPrecision, step = String(10 ** -prec);
 
-  const [ccy, setCcy] = useState<PayCcy>("dom");
-  const [cp, setCp] = useState<CP>("call");
-  const [timing, setTiming] = useState<PayTiming>("expiry");
-  const [chart, setChart] = useState<"ot" | "dnt">("ot");
-  const [K, setK] = usePairParam(at(1.007));
-  const [H, setH] = usePairParam(at(0.985));
-  const [L, setL] = usePairParam(at(0.98));
-  const [U, setU] = usePairParam(at(1.02));
+  const [ccy, setCcy] = useKept<PayCcy>("digital.ccy", "dom");
+  const [cp, setCp] = useKept<CP>("digital.cp", "call");
+  const [timing, setTiming] = useKept<PayTiming>("digital.timing", "expiry");
+  const [chart, setChart] = useKept<"ot" | "dnt">("digital.chart", "ot");
+  const [K, setK] = usePairParam("digital.K", at(1.007));
+  const [H, setH] = usePairParam("digital.H", at(0.985));
+  const [L, setL] = usePairParam("digital.L", at(0.98));
+  const [U, setU] = usePairParam("digital.U", at(1.02));
 
   const errs = marketErrors(mkt);
   if (!(K > 0)) errs.push("行权价 K 要填正数");

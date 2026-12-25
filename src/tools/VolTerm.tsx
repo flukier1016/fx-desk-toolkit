@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { addDays, diffDays, isWeekend, parseIso, toIso, today, weekday } from "../lib/dates";
 import { optionDates, pairCal } from "../lib/calendar";
 import { buildVolCurve } from "../lib/volterm";
-import { useMarket } from "../state/useMarket";
+import { useKept, useMarket } from "../state/useMarket";
 import { save } from "../state/store";
 import { eventMap, KEY, loadVolTerm, pillars, TEN, validEvents, workday, type Ev, type Saved } from "../state/volterm";
 import { pairConv } from "../lib/conventions";
@@ -21,9 +21,9 @@ export default function VolTerm() {
   useEffect(() => save(KEY, st), [st]);
   const mine = st.vols[mkt.pair] ?? {};
 
-  const [asofIso, setAsof] = useState(() => toIso(workday(today())));
+  const [asofIso, setAsof] = useKept("volterm.asof", toIso(workday(today())));
   const asof = parseIso(asofIso);
-  const [fromIso, setFrom] = useState<string | null>(null), [toIsoStr, setTo] = useState<string | null>(null); // null = 没动过,用默认日期;动过就原样留着,半截日期也不改写
+  const [fromIso, setFrom] = useKept<string | null>("volterm.from", null), [toIsoStr, setTo] = useKept<string | null>("volterm.to", null); // null = 没动过,用默认日期;动过就原样留着,半截日期也不改写
 
   const nodes = pillars(st, mkt, asof, cal), filled = TEN.some((t) => mine[t.label] > 0);
   const rows = nodes.length ? TEN.map((t) => ({ label: t.label, day: optionDates(asof, t, cal).expiry })) : [];

@@ -1,9 +1,9 @@
 /** GK 定价器:Garman-Kohlhagen 欧式外汇期权的价格、全套希腊字母、隐含波动率反推与 S 敏感性曲线。
  *  市场参数(S/rd/rf/σ/T/名义)取自全局 MarketBar,本工具只留 K 与 Call/Put。
  */
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { gk, vanna, volga, impliedVol, deltaIn, type CP, type GKInputs } from "../lib/gk";
-import { useMarket, usePairParam } from "../state/useMarket";
+import { useKept, useMarket, usePairParam } from "../state/useMarket";
 import { pairConv, defaultDelta } from "../lib/conventions";
 import { marketErrors } from "../lib/marketState";
 import { fmt, fmtPct } from "../lib/format";
@@ -21,9 +21,9 @@ export default function GKPricer() {
   const { S, rd, rf, sigma, T, notional } = mkt;
   const dConv = defaultDelta(conv, T);
 
-  const [cp, setCp] = useState<CP>("call");
-  const [K, setK] = usePairParam((m) => m.S);
-  const [metric, setMetric] = useState<Metric>("price");
+  const [cp, setCp] = useKept<CP>("gk.cp", "call");
+  const [K, setK] = usePairParam("gk.K", (m) => m.S);
+  const [metric, setMetric] = useKept<Metric>("gk.metric", "price");
 
   const inp: GKInputs = useMemo(() => ({ S, K, rd, rf, sigma, T }), [S, K, rd, rf, sigma, T]);
   const errs = marketErrors(mkt);
@@ -32,7 +32,7 @@ export default function GKPricer() {
   const g = useMemo(() => (ok ? gk(cp, inp) : null), [ok, cp, inp]);
   const n = (x: number | null | undefined, d: number) => fmt(x ?? NaN, d);
 
-  const [ivPrice, setIvPrice] = usePairParam(() => NaN);
+  const [ivPrice, setIvPrice] = usePairParam("gk.iv", () => NaN);
   const iv = useMemo(() => impliedVol(cp, ivPrice, S, K, rd, rf, T), [ivPrice, cp, S, K, rd, rf, T]);
   const ivAsked = Number.isFinite(ivPrice) && [S, K, T].every((x) => x > 0) && Number.isFinite(rd + rf);
 

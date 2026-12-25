@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Btn, Card, Check, Note } from "../components/ui";
 import { load, save } from "../state/store";
+import { useKept } from "../state/useMarket";
 
 type FlashCard = { tag: string; q: string; a: string };
 
@@ -196,9 +197,9 @@ function shuffled<T>(xs: T[]): T[] {
 
 export default function Flashcards() {
   const [known, setKnown] = useState<string[]>(() => load(KEY, parse, [])); // 按题面记,改题序不会错位
-  const [onlyNew, setOnlyNew] = useState(false);
-  const [order, setOrder] = useState(DECK);
-  const [idx, setIdx] = useState(0);
+  const [onlyNew, setOnlyNew] = useKept("quiz.onlyNew", false);
+  const [order, setOrder] = useKept("quiz.order", DECK);
+  const [idx, setIdx] = useKept("quiz.idx", 0);
   const [flipped, setFlipped] = useState(false);
   const cardRef = useRef<HTMLButtonElement>(null);
   useEffect(() => save(KEY, known), [known]);
@@ -207,7 +208,7 @@ export default function Flashcards() {
   const at = Math.min(idx, Math.max(cards.length - 1, 0)), card = cards[at] as FlashCard | undefined;
   const n = cards.length;
 
-  const go = useCallback((step: number) => { setFlipped(false); if (n) setIdx((at + step + n) % n); }, [at, n]);
+  const go = useCallback((step: number) => { setFlipped(false); if (n) setIdx((at + step + n) % n); }, [at, n, setIdx]);
   const mark = (ok: boolean) => {
     if (!card) return;
     setKnown((k) => (ok ? [...new Set([...k, card.q])] : k.filter((q) => q !== card.q)));

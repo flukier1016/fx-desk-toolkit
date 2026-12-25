@@ -94,7 +94,7 @@ export default function PositionBook() {
         </label>
         <Errors items={formErrs} />
         <button type="button" onClick={add} disabled={formErrs.length > 0}
-          className="mt-3 w-full rounded-md border border-gold bg-gold/15 px-3 py-2 text-sm font-bold text-gold enabled:hover:bg-gold/25 disabled:cursor-not-allowed disabled:opacity-40">记入头寸簿</button>
+          className="mt-3 w-full rounded-md border border-gold bg-gold/15 px-3 py-2 text-sm font-bold text-gold enabled:hover:bg-gold enabled:hover:text-ink disabled:cursor-not-allowed disabled:opacity-40">记入头寸簿</button>
         <Note>只存在这台浏览器里,用来练习和核对,不是持仓系统。</Note>
       </Card>
 

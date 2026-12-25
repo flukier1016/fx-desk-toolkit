@@ -7,7 +7,9 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 
-const run = promisify(execFile);
+const exec = promisify(execFile);
+/** 机器很忙时无头 Chrome 偶尔在退出阶段自己崩掉,重开一次;页面内容的检查不受影响 */
+const run = (...args) => exec(...args).catch(() => exec(...args));
 const file = resolve(process.argv[2] ?? "dist/index.html");
 const fail = (msg) => { console.error(`✗ ${msg}`); process.exit(1); };
 if (!existsSync(file)) fail(`没有 ${file},先跑 npm run build`);

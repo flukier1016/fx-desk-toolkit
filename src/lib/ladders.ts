@@ -24,8 +24,8 @@ export interface Greeks { pv: number; delta: number; gamma: number; vega: number
 function sum(ls: Line[], m: BookMarket, S: number): Greeks {
   const out: Greeks = { pv: 0, delta: 0, gamma: 0, vega: 0, theta: 0 };
   for (const { p, days, sigma, n } of ls) {
-    const g = gk(p.cp, { S, K: p.K, rd: m.rd, rf: m.rf, sigma, T: days / 365 }), fin = (x: number) => (Number.isFinite(x) ? x : 0); // 到期当天正好在行权价上:尖峰记 0
-    out.pv += n * g.price; out.delta += n * g.deltaSpot; out.gamma += n * fin(g.gamma) * S * 0.01; out.vega += n * g.vegaPct; out.theta += n * fin(g.thetaDay);
+    const g = gk(p.cp, { S, K: p.K, rd: m.rd, rf: m.rf, sigma, T: days / 365 }), fin = (x: number) => (Number.isFinite(x) ? x : 0); // 到期当天正好在行权价上:尖峰记 0;当天也没有“再过一天”,theta 记 0
+    out.pv += n * g.price; out.delta += n * g.deltaSpot; out.gamma += n * fin(g.gamma) * S * 0.01; out.vega += n * g.vegaPct; out.theta += days > 0 ? n * g.thetaDay : 0;
   }
   return out;
 }

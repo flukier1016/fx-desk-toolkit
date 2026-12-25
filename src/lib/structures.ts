@@ -48,7 +48,9 @@ export function buildStructure(id: StructId, dir: Dir, m: StructMkt, K: number, 
     if (s * (K2 - m.S) <= 0) return "order";
     // 看涨 − 看跌 = S_T·1(没碰到) − K·1(没碰到),零成本执行价就是两个不触碰价格之比
     const ud = dir === "buy" ? "up" : "down", { vv } = m;
-    const flat = noTouch(m.S, K2, m.rd, m.rf, m.sigma, m.T, "for") / noTouch(m.S, K2, m.rd, m.rf, m.sigma, m.T);
+    const alive = noTouch(m.S, K2, m.rd, m.rf, m.sigma, m.T);
+    if (!(alive > 1e-8)) return "none"; // 几乎必然敲出:两个价格都只剩舍入误差,比值没有意义
+    const flat = noTouch(m.S, K2, m.rd, m.rf, m.sigma, m.T, "for") / alive;
     const a = vv?.noTouch(K2, "for"), c = vv?.noTouch(K2), k = a && c ? a.price / c.price : flat;
     if (!(k > 0 && k < Infinity)) return "none";
     const legs = ([[prot, 1], [fin, -1]] as const).map(([cp, qty]) => {

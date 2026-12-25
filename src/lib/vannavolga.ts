@@ -3,8 +3,8 @@
  *  敲出类合约 = 到期支付(只算障碍安全一侧) − 途中碰过障碍又回来的部分。
  *  到期支付是欧式的,直接按微笑定价;后一部分用 vanna-volga 估:拿 25Δ 看跌、ATM、25Δ 看涨三只香草,在 ATM 波动率上配平它的
  *  vega、vanna、volga,这三只香草按市场波动率比按 ATM 波动率贵多少,它就跟着贵多少。碰到障碍对冲就拆掉,所以修正再乘全程没碰到的概率。
- *  普通敲出(障碍在虚值一侧)的结果与 QuantLib 的 VannaVolgaBarrierEngine 相同;教科书写法是整张合约都用 vanna-volga 估,
- *  反向敲出的误差更大。远期背着障碍走时另打折扣,见 keep。与两个完整模型的对比见 vannavolga.test.ts。
+ *  普通敲出(障碍在虚值一侧)的拼法与 QuantLib 的 VannaVolgaBarrierEngine 相同,只是它在两翼用 vanna-volga 插值、这里用 SABR,
+ *  结果差几个基点以内;教科书写法是整张合约都用 vanna-volga 估,反向敲出的误差更大。远期背着障碍走时另打折扣,见 keep。与两个完整模型的对比见 vannavolga.test.ts。
  *
  *  这是交易台常用的近似,不是模型价:各家的权重取法不同,微笑越陡、障碍越近、利差比波动率大得越多,越不准。
  *  不变量:微笑全平 → 修正为零;敲入 + 敲出 = 微笑上的香草;触碰 + 不触碰 = 贴现因子;障碍远去 → 微笑上的欧式价;贴近障碍 → 敲出归零;
@@ -108,7 +108,7 @@ export function vannaVolga({ S, rd, rf, sigma, T, smile }: VvMkt) {
       doubleNoTouch(S, L, U, rd, rf, sigma, T) / df, Math.min(S - L, U - S), 1,
     ), 0.01 * unit(ccy));
     const [a, b] = [L, U].map((H) => noTouchVv(H, ccy)), price = Math.min(Math.max(x.price, a.price + b.price - full(ccy)), a.price, b.price);
-    return { ...x, price, capped: x.capped || (price !== x.price && (a.capped || b.capped)) };
+    return { ...x, price, capped: x.capped || Math.abs(price - x.price) > 0.01 * unit(ccy) || (price !== x.price && (a.capped || b.capped)) };
   };
 
   /** 离散监控的障碍平移随波动率变,方向只看初始现价;差分时不能让它随 s 换边 */
@@ -133,7 +133,9 @@ export function vannaVolga({ S, rd, rf, sigma, T, smile }: VvMkt) {
     return legs.map((l, i) => ({ label: l.label, cp: l.cp, K: l.K, sigma: l.sigma, qty: q[i] }));
   };
 
-  /** wide:利差比波动率大得多,修正的误差明显变大,页面要提示只作参考 */
-  return { carry, wide: Math.abs(carry) > 1, noTouch: noTouchVv, oneTouch: oneTouchVv, doubleNoTouch: doubleNoTouchVv, barrier: barrierVv, barrierHedge };
+  /** 误差明显变大、页面要提示只作参考的两种行情。wide:利差比波动率大得多;
+   *  steep:微笑相对 ATM 太陡。两条线都没过时,区间放宽、双边不触碰反而变便宜的幅度不超过赔付的 3.5%,过了线很快变大 */
+  const [put, , call] = legs, steep = Math.abs(call.sigma - put.sigma) > 0.5 * sigma || (call.sigma + put.sigma) / 2 - sigma > 0.15 * sigma;
+  return { carry, wide: Math.abs(carry) > 1, steep, noTouch: noTouchVv, oneTouch: oneTouchVv, doubleNoTouch: doubleNoTouchVv, barrier: barrierVv, barrierHedge };
 }
 export type VannaVolga = ReturnType<typeof vannaVolga>;

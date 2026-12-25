@@ -185,6 +185,7 @@ describe("客户结构", () => {
     expect(buildStructure("seagull", "buy", m, 7.3, 7.25)).toBe("order");
     expect(buildStructure("ko-forward", "buy", m, NaN, 7.1)).toBe("order");
     expect(F).toBeLessThan(7.19); expect(buildStructure("ko-forward", "buy", m, NaN, 7.19)).toBe("order"); // 在远期之上、却在现价之下:起始就已经敲出
+    expect(buildStructure("ko-forward", "buy", { S: 10, rd: 0.19, rf: 0.03, sigma: 0.02, T: 1, vol: () => 0.02 }, NaN, 10.02)).toBe("none"); // 远期在障碍外 8 个标准差,几乎必然敲出:硬算会给出障碍外的 11.73
     expect(buildStructure("range", "buy", m, NaN)).toBe("input");
     expect(buildStructure("seagull", "buy", m, 6.8, 7.1)).toBe("none"); // 实值价差太贵,卖看跌收不回来
   });

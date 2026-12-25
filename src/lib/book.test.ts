@@ -41,7 +41,7 @@ describe("头寸簿估值", () => {
   it("别的货币对不估值、已到期的不计入,当天到期按内在值", () => {
     const rows = valueBook([pos({ pair: "USDJPY", K: 150 }), pos({ expiry: "2026-12-24" }), pos({ expiry: "2026-12-25", K: 7.0 })], m, now);
     expect(rows.map((r) => r.status)).toEqual(["other-pair", "expired", "live"]);
-    near(rows[2].risk!.pv, 1e6 * (m.S - 7.0), 1e-6); near(rows[2].risk!.delta, 1e6, 1e-6); expect(rows[2].risk!.vega).toBe(0);
+    near(rows[2].risk!.pv, 1e6 * (m.S - 7.0), 1e-6); near(rows[2].risk!.delta, 1e6, 1e-6); expect([rows[2].risk!.vega, rows[2].risk!.theta]).toEqual([0, 0]); // 没有“再过一天”
     near(totalRisk(rows).pv, 1e6 * (m.S - 7.0), 1e-6);
   });
   it("买一笔卖一笔同样的合约,全部归零;各桶之和等于合计", () => {

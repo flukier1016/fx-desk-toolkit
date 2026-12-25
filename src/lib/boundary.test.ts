@@ -232,6 +232,18 @@ describe("障碍与触碰的极限", () => {
     expect(dnt(7.2, 7.4)).toBe(0); expect(dnt(7.3, 7.4)).toBe(0);
     expect(dnt(6.95, 7.45)).toBeGreaterThan(dnt(7, 7.4));
   });
+  it("DNT:区间比波动窄得多时,与正弦级数一致;窄到守不住就是 0,不用加几百万项", () => {
+    const sine = (l: number, u: number, nu: number, s: number, T: number) => { // 特征函数展开,和引擎的镜像级数是两条路
+      const Z = u - l, g = nu / (s * s); let p = 0;
+      for (let n = 1; n <= 60; n++) { const w = (n * Math.PI) / Z; p += Math.sin(-w * l) * Math.exp(-0.5 * (w * s) ** 2 * T) * ((w * (Math.exp(g * l) - (-1) ** n * Math.exp(g * u))) / (g * g + w * w)); }
+      return (2 / Z) * Math.exp((-nu * nu * T) / (2 * s * s)) * p;
+    };
+    for (const ratio of [0.5, 1, 2, 4, 8, 12, 13]) for (const [rd, rf] of [[0.02, 0.02], [0.3, 0.02], [0.01, 0.15]]) {
+      const s = 0.1, T = 1, Z = (s * Math.sqrt(T)) / ratio, l = -0.4 * Z, u = 0.6 * Z;
+      near(doubleNoTouch(1, Math.exp(l), Math.exp(u), rd, rf, s, T), Math.exp(-rd * T) * sine(l, u, rd - rf - 0.5 * s * s, s, T), 1e-13);
+    }
+    const t0 = performance.now(); expect([1, 5, 1e4].map((s) => doubleNoTouch(1, 0.999, 1.001, 0.02, 0.04, s, 1))).toEqual([0, 0, 0]); expect(performance.now() - t0).toBeLessThan(200);
+  });
   it("BGK:观察越密越接近连续监控;观察越疏敲出越贵", () => {
     const c = { ...cny, B: 7.05 }, ko = (m?: number) => barrierPrice("call", "down", "out", c, m);
     let last = Infinity;

@@ -6,7 +6,9 @@ import { fwd, gk, gkPrice, vanna, volga, type CP } from "./gk";
 import { barrierGreeks, barrierPrice, bgkAdjustedBarrier, type InOut, type UpDown } from "./barrier";
 import { noTouch, oneTouch } from "./digital";
 import { sabrVol } from "./sabr";
-import { buildSmile } from "./surface";
+import { buildSmile, pairSmile } from "./surface";
+import { PAIRS } from "./conventions";
+import { defaultMarket } from "./marketState";
 import { vannaVolga, type VvMkt, type VvPrice } from "./vannavolga";
 
 const near = (got: number, want: number, tol: number, what = "") => expect(Math.abs(got - want), `${what} got ${got} want ${want}`).toBeLessThan(tol);
@@ -162,8 +164,10 @@ describe("无套利边界", () => {
     for (const s of [...SETS, ...WIDE]) for (const z of [-3, -2, -1, -0.5, 0.5, 1, 2, 3]) for (const ccy of CCYS) expect(s.vv.noTouch(s.at(z), ccy).capped).toBe(false);
     for (const ccy of CCYS) expect([-2.2, -2, 1].map((z) => STEEP.vv.noTouch(STEEP.at(z), ccy).capped)).toEqual([true, true, false]);
     expect(CCYS.map((ccy) => STEEP.vv.noTouch(STEEP.at(-2.4), ccy).capped)).toEqual([true, false]); // 越过多少按赔付金额的百分比算,付外币的要乘即期
-    // 双边:只是被单边的上下限夹住不算,夹它的那个单边自己不可靠才算
-    expect([[1, 1], [2, 0.6], [2, 2]].map(([a, b]) => STEEP.vv.doubleNoTouch(STEEP.at(-a), STEEP.at(b)).capped)).toEqual([false, true, true]);
+    // 双边:被单边的上下限夹动超过 1%,或者夹它的那个单边自己不可靠(第二组只动了 0.95%),都算;没夹到或只动一点不算
+    expect([[1, 1], [2, 0.6], [2, 2], [1, 2], [0.6, 0.6]].map(([a, b]) => CCYS.map((ccy) => STEEP.vv.doubleNoTouch(STEEP.at(-a), STEEP.at(b), ccy).capped))).toEqual([true, true, true, false, false].map((x) => [x, x]));
+    const hk = { ...defaultMarket("USDHKD"), T: 1 / 12 }, hv = vannaVolga({ ...hk, smile: pairSmile("USDHKD", hk)! }), sd = hk.sigma * Math.sqrt(hk.T);
+    expect([[1, 1], [0.5, 1], [2, 2]].map(([a, b]) => hv.doubleNoTouch(hk.S * Math.exp(-a * sd), hk.S * Math.exp(b * sd)).capped)).toEqual([true, false, false]);
     const c = { K: STEEP.at(-2), B: STEEP.at(-2) }; expect(STEEP.vv.barrier("put", "down", "out", c).capped).toBe(false); expect(STEEP.vv.barrier("put", "down", "out", { ...c, rebate: 0.5 }).capped).toBe(true);
   });
   it("障碍越远,触碰越便宜;远期离现价好几个标准差时也一样", () => {
@@ -173,6 +177,19 @@ describe("无套利边界", () => {
     }
     expect(WIDE.map((s) => [+s.vv.carry.toFixed(3), s.vv.wide])).toEqual([[-2.545, true], [1.37, true]]); expect(SETS.map((s) => s.vv.wide)).toEqual([false, false, false, false]);
   });
+  it("微笑太陡时提示只作参考:过线之前区间放宽、价格往回走最多 3.5%,过线之后明显变大;各货币对的初值都没过线", () => {
+    const zs = [0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3], at = (rr: number, bf: number, c = 0, T = 1) => setup({ S: 1, rd: 0.02 + (c * 0.1) / Math.sqrt(T), rf: 0.02, T, sigma: 0.1, rr25: rr * 0.1, bf25: bf * 0.1 });
+    const back = (rr: number, bf: number) => Math.max(...[-1, 0, 1].flatMap((c) => [1 / 12, 1].map((T) => {
+      const s = at(rr, bf, c, T), g = zs.map((a) => zs.map((b) => s.vv.doubleNoTouch(s.at(-a), s.at(b)).price)); let worst = 0;
+      g.forEach((r, i) => r.forEach((x, j) => { for (const y of [g[i + 1]?.[j], r[j + 1]]) if (y !== undefined) worst = Math.max(worst, x - y); }));
+      return worst;
+    })));
+    expect([at(0.499, 0.149), at(-0.499, 0.149), at(0.501, 0.05), at(-0.501, 0.05), at(0, 0.151)].map((s) => s.vv.steep)).toEqual([false, false, true, true, true]);
+    for (const rr of [0.499, -0.499]) expect(back(rr, 0.149)).toBeLessThan(0.035);
+    expect(back(0.67, 0.27)).toBeGreaterThan(0.05);
+    for (const p of PAIRS) for (const T of [1 / 12, 0.25, 1, 2]) { const m = { ...defaultMarket(p.symbol), T }; expect(vannaVolga({ ...m, smile: pairSmile(p.symbol, m)! }).steep, `${p.symbol} ${T}`).toBe(false); }
+  });
+  it("利差大的界线是远期离现价 1 个标准差", () => expect([0.99, 1.01, -0.99, -1.01].map((c) => setup({ S: 1, rd: 0.02 + c * 0.1, rf: 0.02, T: 1, sigma: 0.1, rr25: 0, bf25: 0.002 }).vv.wide)).toEqual([false, true, false, true]));
   it("双边不触碰:不低于两个单边之和减贴现因子,不高于任何一个单边;区间越宽越贵", () => {
     const zs = [0.3, 0.6, 1, 1.5, 2, 3]; let floor = 0;
     for (const s of [...SETS, ...WIDE, STEEP]) for (const ccy of CCYS) {

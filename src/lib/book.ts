@@ -68,10 +68,10 @@ export function valueBook(book: Position[], m: BookMarket, today: number, vol: "
     if (days < 0) return { p, status: "expired", days, risk: null };
     const inp = { S: m.S, K: p.K, rd: m.rd, rf: m.rf, sigma: vol === "trade" ? p.sigma : m.sigma, T: days / 365 };
     const g = gk(p.cp, inp), n = (p.side === "buy" ? 1 : -1) * p.notional;
-    const spike = (x: number) => (days === 0 && !Number.isFinite(x) ? 0 : x); // 到期当天 S 恰等于 K:gamma、theta 是尖峰,记 0,不让整笔掉出合计
+    const spike = (x: number) => (days === 0 && !Number.isFinite(x) ? 0 : x); // 到期当天 S 恰等于 K:gamma 是尖峰,记 0,不让整笔掉出合计
     const risk: Risk = {
       pv: n * g.price, delta: n * g.deltaSpot, gamma: n * spike(g.gamma) * m.S * 0.01,
-      vega: n * g.vegaPct, theta: n * spike(g.thetaDay), vanna: days > 0 ? n * vanna(inp) * 0.01 : 0,
+      vega: n * g.vegaPct, theta: days > 0 ? n * g.thetaDay : 0, vanna: days > 0 ? n * vanna(inp) * 0.01 : 0, // 到期当天没有“再过一天”
     };
     return KEYS.every((k) => Number.isFinite(risk[k])) ? { p, status: "live", days, risk } : { p, status: "bad", days, risk: null };
   });

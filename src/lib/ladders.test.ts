@@ -94,7 +94,8 @@ describe("即期阶梯", () => {
     }
     expect(lines([pos(null)], { ...m, T: 0.01 }, today, (p) => p.sigma)[0]).toMatchObject({ days: 3.65, day: addDays(today, 4) }); // 估值用 3.65 天,查曲线取整到第 4 天
   });
-  it("今天到期的头寸:曲线在今天没有 σ,笔数照记,各期限点都是有限的数", () => {
+  it("今天到期的头寸:曲线在今天没有 σ,笔数照记,各期限点都是有限的数;没有明天,theta 为零", () => {
+    expect(spotLadder(lines([pos(0, { K: 7 })], m, today, (p) => p.sigma), m, [0])[0].theta).toBe(0); expect(spotLadder(lines([pos(1, { K: 7 })], m, today, (p) => p.sigma), m, [0])[0].theta).not.toBe(0);
     const c = buildVolCurve(today, nodes)!, ls = lines([pos(0, { K: 7 })], m, today, (_, d) => c.vol(d)), rows = pillarLadder(ls, m, today, nodes, c);
     expect(ls).toHaveLength(1); expect(rows.map((r) => r.n)).toEqual([1, 0, 0, 0, 0, 0]); expect(rows.every((r) => [r.vega, r.weighted, r.gamma, r.theta].every(Number.isFinite))).toBe(true);
   });

@@ -190,11 +190,12 @@ export function SmileNote({ smile }: { smile: { exact: boolean } | null }) {
 }
 
 /** 计入微笑的障碍、触碰价什么时候只能当参考 */
-export function VvNote({ vv, capped, of = "" }: { vv?: { carry: number; wide: boolean } | null; capped?: boolean; of?: string }) {
+export function VvNote({ vv, capped, of = "" }: { vv?: { carry: number; wide: boolean; steep: boolean } | null; capped?: boolean; of?: string }) {
   return (
     <>
       {capped && <Note><b className="text-crimson">微笑修正越过了无套利边界,价格停在边界上,只作参考。</b></Note>}
       {vv?.wide && <Note><b className="text-crimson">利差比波动率大得多(远期离现价 {Math.abs(vv.carry).toFixed(1)} 个标准差),{of}微笑修正误差大,只作参考。</b></Note>}
+      {vv?.steep && <Note><b className="text-crimson">微笑相对 ATM 波动率太陡,{of}微笑修正误差大,只作参考。</b></Note>}
     </>
   );
 }

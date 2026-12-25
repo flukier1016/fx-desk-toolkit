@@ -106,6 +106,8 @@ function stayInside(l: number, u: number, nu: number, sigma: number, T: number):
     const g = (nu * c) / s2, lo = (l - c - nu * T) / v, hi = (u - c - nu * T) / v;
     return lo > 0 ? expPhi(g, -lo) - expPhi(g, -hi) : expPhi(g, hi) - expPhi(g, lo);
   };
+  // 换成正弦级数看,概率不超过约 2·exp(|ν|Z/σ² − (πv/Z)²/2 − ν²T/2σ²)。小到双精度的零就不用算:区间比波动窄得多时,镜像级数要加几百万项
+  if ((Math.abs(nu) * Z) / s2 - 0.5 * ((Math.PI * v) / Z) ** 2 - (0.5 * nu * nu * T) / s2 < -745) return 0;
   const n = Math.ceil((8 * v + Math.abs(nu) * T) / (2 * Z)) + 1;
   let p = 0;
   for (let k = -n; k <= n; k++) p += term(2 * k * Z) - term(2 * l + 2 * k * Z);

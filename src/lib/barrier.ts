@@ -1,70 +1,93 @@
 /** 障碍期权(连续监控闭式解, 反射/镜像法)+ BGK 离散监控修正
  *  与《完整版》§14 一致:敲出 = 香草 − (B/S)^{2λ−2}·镜像香草 ; in–out 平价 ; BGK 平移。
- *  实现采用 Reiner–Rubinstein 标准分解(A/B/C/D 块),支持 8 种(上下 × 敲入/敲出 × call/put),无 rebate。
+ *  实现采用 Reiner–Rubinstein 标准分解(A/B/C/D 块 + rebate 的 E/F 块),支持 8 种(上下 × 敲入/敲出 × call/put)。
+ *  敲入和敲出各走各的分解,不互相用平价倒推;否则“KI+KO=香草”只是恒真式,查不出错。
  */
-import { Phi } from "./norm";
-import { gkPrice, type CP } from "./gk";
+import { expPhi } from "./norm";
+import { gkPrice, fwd, type CP } from "./gk";
+import { oneTouch, noTouch } from "./digital";
 
 export type InOut = "out" | "in";
 export type UpDown = "down" | "up";
 
-interface Ctx { S: number; K: number; B: number; rd: number; rf: number; sigma: number; T: number; }
+export interface BarrierCtx {
+  S: number; K: number; B: number; rd: number; rf: number; sigma: number; T: number;
+  /** 返还金(本币,每 1 外币名义):敲出时触碰即付;敲入时到期仍未敲入才付 */
+  rebate?: number;
+}
 
-function blocks({ S, K, B, rd, rf, sigma, T }: Ctx, cp: CP, eta: 1 | -1) {
-  // eta: down=+1, up=−1 ; phiSign: call=+1, put=−1
-  const phiS: 1 | -1 = cp === "call" ? 1 : -1;
+function blocks({ S, K, B, rd, rf, sigma, T }: BarrierCtx, cp: CP, eta: 1 | -1) {
+  // eta: down=+1, up=−1 ; w: call=+1, put=−1
+  const w = cp === "call" ? 1 : -1;
   const v = sigma * Math.sqrt(T);
-  const mu = (rd - rf) / (sigma * sigma) - 0.5;
-  const lam = mu + 1; // = (rd−rf+σ²/2)/σ² ,即手册的 λ
-  const df = Math.exp(-rd * T), ff = Math.exp(-rf * T);
-  const x1 = Math.log(S / K) / v + lam * v;
-  const x2 = Math.log(S / B) / v + lam * v;
-  const y1 = Math.log((B * B) / (S * K)) / v + lam * v;
-  const y2 = Math.log(B / S) / v + lam * v;
-  const pow1 = Math.pow(B / S, 2 * mu);      // = (B/S)^{2λ−2}
-  const pow2 = Math.pow(B / S, 2 * mu + 2);  // = (B/S)^{2λ}
-  const A = phiS * (S * ff * Phi(phiS * x1) - K * df * Phi(phiS * x1 - phiS * v));
-  const Bb = phiS * (S * ff * Phi(phiS * x2) - K * df * Phi(phiS * x2 - phiS * v));
-  const C = phiS * (S * ff * pow2 * Phi(eta * y1) - K * df * pow1 * Phi(eta * y1 - eta * v));
-  const D = phiS * (S * ff * pow2 * Phi(eta * y2) - K * df * pow1 * Phi(eta * y2 - eta * v));
-  return { A, B: Bb, C, D };
+  const lam = (rd - rf) / (sigma * sigma) + 0.5; // = (rd−rf+σ²/2)/σ² ,即手册的 λ
+  const pvS = S * Math.exp(-rf * T), pvK = K * Math.exp(-rd * T);
+  const h = Math.log(B / S), k = Math.log(S / K);
+  // 镜像块带 (B/S)^{2λ} 与 (B/S)^{2λ−2} 两个幂;和尾部概率合并取指数,低波动时才不会 Infinity·0
+  const block = (s: 1 | -1, d: number, g: number) =>
+    w * (pvS * expPhi(2 * lam * h * g, s * d) - pvK * expPhi((2 * lam - 2) * h * g, s * (d - v)));
+  const W = w as 1 | -1;
+  return {
+    A: block(W, k / v + lam * v, 0),
+    B: block(W, -h / v + lam * v, 0),
+    C: block(eta, (2 * h + k) / v + lam * v, 1),
+    D: block(eta, h / v + lam * v, 1),
+  };
 }
 
-/** 敲入期权(无 rebate) —— Reiner–Rubinstein */
-export function knockIn(cp: CP, ud: UpDown, c: Ctx): number {
-  const { S, K, B } = c;
-  if ((ud === "down" && S <= B) || (ud === "up" && S >= B)) return gkPrice(cp, c); // 已触碰=香草
-  const eta: 1 | -1 = ud === "down" ? 1 : -1;
-  const { A, B: Bb, C, D } = blocks(c, cp, eta);
-  if (cp === "call") {
-    if (ud === "down") return K > B ? C : A - Bb + D;
-    return K > B ? A : Bb - C + D; // up-and-in call
-  } else {
-    if (ud === "up") return K > B ? A - Bb + D : C;
-    return K > B ? Bb - C + D : A; // down-and-in put
-  }
+const touched = (ud: UpDown, S: number, B: number) => (ud === "down" ? S <= B : S >= B);
+/** 有输入缺失就整体返回 NaN。不能指望它自己传播:反向敲出的“恒为 0”分支、K 与 B 的比较都会把 NaN 吞掉 */
+const missing = (c: BarrierCtx) => Number.isNaN(c.S + c.K + c.B + c.rd + c.rf + c.sigma + c.T + (c.rebate ?? 0));
+
+/** σ√T = 0:路径确定(S 单调走到 F),只需看途中是否越过 B */
+function degenerate(cp: CP, ud: UpDown, io: InOut, c: BarrierCtx): number {
+  const hit = touched(ud, fwd(c.S, c.rd, c.rf, Math.max(c.T, 0)), c.B);
+  if (io === "in") return hit ? gkPrice(cp, c) : (c.rebate ?? 0) * Math.exp(-c.rd * Math.max(c.T, 0));
+  return hit ? (c.rebate ?? 0) * oneTouch(c.S, c.B, c.rd, c.rf, 0, c.T, "hit") : gkPrice(cp, c);
 }
 
-/** 敲出期权 = 香草 − 敲入(in–out 平价, 无 rebate) */
-export function knockOut(cp: CP, ud: UpDown, c: Ctx): number {
-  const { S, B } = c;
-  if ((ud === "down" && S <= B) || (ud === "up" && S >= B)) return 0; // 已敲出
-  return Math.max(gkPrice(cp, c) - knockIn(cp, ud, c), 0);
+/** 敲入期权:Reiner–Rubinstein 分解 */
+export function knockIn(cp: CP, ud: UpDown, c: BarrierCtx): number {
+  if (missing(c)) return NaN;
+  if (touched(ud, c.S, c.B)) return gkPrice(cp, c); // 已触碰=香草
+  if (c.sigma * Math.sqrt(c.T) === 0) return degenerate(cp, ud, "in", c);
+  const x = blocks(c, cp, ud === "down" ? 1 : -1);
+  const hiK = c.K > c.B;
+  const px = cp === "call"
+    ? (ud === "down" ? (hiK ? x.C : x.A - x.B + x.D) : (hiK ? x.A : x.B - x.C + x.D))
+    : (ud === "up" ? (hiK ? x.A - x.B + x.D : x.C) : (hiK ? x.B - x.C + x.D : x.A));
+  const reb = c.rebate ? c.rebate * noTouch(c.S, c.B, c.rd, c.rf, c.sigma, c.T) : 0;
+  return Math.max(px, 0) + reb;
 }
 
-/** BGK 离散监控修正:把 B 沿"远离现价"方向平移 exp(±0.5826·σ√Δt) */
+/** 敲出期权:Reiner–Rubinstein 分解 */
+export function knockOut(cp: CP, ud: UpDown, c: BarrierCtx): number {
+  if (missing(c)) return NaN;
+  if (touched(ud, c.S, c.B)) return c.rebate ?? 0; // 已敲出:只剩返还金
+  if (c.sigma * Math.sqrt(c.T) === 0) return degenerate(cp, ud, "out", c);
+  const x = blocks(c, cp, ud === "down" ? 1 : -1);
+  const hiK = c.K > c.B;
+  const px = cp === "call"
+    ? (ud === "down" ? (hiK ? x.A - x.C : x.B - x.D) : (hiK ? 0 : x.A - x.B + x.C - x.D))
+    : (ud === "up" ? (hiK ? x.B - x.D : x.A - x.C) : (hiK ? x.A - x.B + x.C - x.D : 0));
+  const reb = c.rebate ? c.rebate * oneTouch(c.S, c.B, c.rd, c.rf, c.sigma, c.T, "hit") : 0;
+  return Math.max(px, 0) + reb; // 只抹掉 1e-17 量级的舍入负数
+}
+
+/** −ζ(1/2)/√(2π):BGK 修正常数 */
+export const BGK_BETA = 0.5825971579390106;
+
+/** BGK 离散监控修正:把 B 沿“远离现价”方向平移 exp(±0.5826·σ√Δt) */
 export function bgkAdjustedBarrier(B: number, S: number, sigma: number, T: number, mObs: number): number {
-  const beta = 0.5826;
-  const dt = T / Math.max(mObs, 1);
-  const shift = Math.exp(beta * sigma * Math.sqrt(dt));
+  const shift = Math.exp(BGK_BETA * sigma * Math.sqrt(T / Math.max(mObs, 1)));
   return B < S ? B / shift : B * shift;
 }
 
 export function barrierPrice(
-  cp: CP, ud: UpDown, io: InOut, c: Ctx,
+  cp: CP, ud: UpDown, io: InOut, c: BarrierCtx,
   discreteObs?: number, // 传入观察次数则做 BGK 修正
 ): number {
-  const B = discreteObs && discreteObs > 0
+  const B = discreteObs && discreteObs > 0 && !touched(ud, c.S, c.B)
     ? bgkAdjustedBarrier(c.B, c.S, c.sigma, c.T, discreteObs)
     : c.B;
   const cc = { ...c, B };

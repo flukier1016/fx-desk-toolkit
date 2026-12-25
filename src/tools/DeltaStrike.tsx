@@ -37,6 +37,7 @@ export default function DeltaStrike() {
           <Row k="远期 F" hint={`掉期点 ${fmt((F - S) * pc.pipFactor, 1)}`} v={fmt(F, prec)} />
         </div>
         <Errors items={errs} />
+        <Note>这页只用顶部的 ATM σ,没有计入微笑;微笑上的 10Δ、25Δ 行权价在微笑页。</Note>
       </Card>
 
       <Card title="Delta → 行权价">

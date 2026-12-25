@@ -7,7 +7,8 @@ import { crossFormula, crossRate, triangular } from "./cross";
 import { buildVolCurve } from "./volterm";
 import { buildStructure } from "./structures";
 import { buildSmile, pairSmile } from "./surface";
-import { payoffStats } from "./strategy";
+import { defaultMarket } from "./marketState";
+import { payoffStats, preset, priceStrategy } from "./strategy";
 import { BUCKETS, bucketRisk, parseBook, valueBook, type Position } from "./book";
 import { barrierGreeks } from "./barrier";
 import { fwd, gk, gkPrice, strikeFromDelta, type DeltaConv } from "./gk";
@@ -71,6 +72,18 @@ describe("微笑", () => {
       near(sum(m.vol), sum(() => ms), 2e-9, `${conv} T=${T} rr=${rr25} bf=${bf25}`);
     }
   });
+});
+
+describe("组合策略的 25Δ 预设", () => {
+  const m = defaultMarket("USDCNY"), smile = pairSmile("USDCNY", m)!, make = (id: "rr25" | "straddle", on = true) => preset(id, m, m.sigma, "forward", "atmf", on ? smile.rows : undefined).map((l) => ({ ...l, sigma: smile.vol(l.K) }));
+  it("给了微笑的锚点就用它的行权价:7.3117 / 7.0303;只按 ATM σ 反解是 7.2937 / 7.0281", () => {
+    expect(make("rr25").map((l) => l.K.toFixed(4))).toEqual(["7.3117", "7.0303"]); expect(make("rr25", false).map((l) => l.K.toFixed(4))).toEqual(["7.2937", "7.0281"]);
+  });
+  it("买入风险逆转的权利金,等于两只 25Δ 期权按各自的 σ 相减", () => {
+    const { S, rd, rf, T } = m, [p, , c] = ["25ΔP", "ATM", "25ΔC"].map((x) => smile.rows.find((r) => r.label === x)!), px = (cp: "call" | "put", r: typeof p) => gkPrice(cp, { S, rd, rf, T, K: r.strike, sigma: r.sigma });
+    near(priceStrategy(make("rr25"), { S, rd, rf, T }).price, px("call", c) - px("put", p), 1e-7);
+  });
+  it("跨式两种取法是同一个行权价", () => expect(make("straddle").map((l) => l.K)).toEqual(make("straddle", false).map((l) => l.K)));
 });
 
 describe("结构、策略、头寸、障碍", () => {

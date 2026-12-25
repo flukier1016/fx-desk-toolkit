@@ -69,11 +69,13 @@ export function payoffStats(legs: Leg[], m: Mkt): PayoffStats {
 
 export type PresetId = "straddle" | "strangle25" | "rr25" | "butterfly25" | "seagull";
 
-/** 预设策略:用统一 σ(教学口径)按该货币对的 delta 与 ATM 约定出腿;实盘各腿应取各自 smile σ */
-export function preset(id: PresetId, m: Mkt, sigma: number, conv: DeltaConv = "spot", atm: AtmConv = "dns"): Leg[] {
-  const Katm = atmStrike(atm === "atmf" ? "atmf" : dnsKind(conv), m.S, m.rd, m.rf, sigma, m.T);
-  const K25c = strikeFromDelta("call", 0.25, m.S, m.rd, m.rf, sigma, m.T, conv);
-  const K25p = strikeFromDelta("put", 0.25, m.S, m.rd, m.rf, sigma, m.T, conv);
+/** 预设策略:按该货币对的 delta 与 ATM 约定出腿。anchors 是微笑页的三个锚点;给了就用它们的行权价,没给就都按同一个 σ 反解。
+ *  25Δ 要用那一点自己的 σ 反解,拿 ATM σ 代替,行权价会偏:USDCNY 3M 的 25Δ 看涨是 7.2937 而不是 7.3117 */
+export function preset(id: PresetId, m: Mkt, sigma: number, conv: DeltaConv = "spot", atm: AtmConv = "dns", anchors?: { label: string; strike: number }[]): Leg[] {
+  const at = (label: string, solve: () => number) => anchors?.find((r) => r.label === label)?.strike ?? solve();
+  const Katm = at("ATM", () => atmStrike(atm === "atmf" ? "atmf" : dnsKind(conv), m.S, m.rd, m.rf, sigma, m.T));
+  const K25c = at("25ΔC", () => strikeFromDelta("call", 0.25, m.S, m.rd, m.rf, sigma, m.T, conv));
+  const K25p = at("25ΔP", () => strikeFromDelta("put", 0.25, m.S, m.rd, m.rf, sigma, m.T, conv));
   switch (id) {
     case "straddle":
       return [

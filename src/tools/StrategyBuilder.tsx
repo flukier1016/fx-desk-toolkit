@@ -5,7 +5,7 @@ import { isRecord, load, loadText, num, save } from "../state/store";
 import { defaultDelta, pairConv, PAIRS } from "../lib/conventions";
 import { marketErrors, type MarketState } from "../lib/marketState";
 import { payoffCurve, payoffStats, preset, priceStrategy, valueCurve, type Leg, type PresetId } from "../lib/strategy";
-import { pairSmile } from "../lib/surface";
+import { pairSmile, type SmileModel } from "../lib/surface";
 import type { CP } from "../lib/gk";
 import { fmt, fmtPct, fmtSigned, plain, toTsv } from "../lib/format";
 import { Btn, Card, Check, CopyBtn, Errors, Field, Note, RemoveBtn, Row, Select, type Tone } from "../components/ui";
@@ -26,19 +26,19 @@ function parseLegs(raw: unknown): LegRow[] | null {
   if (!Array.isArray(raw)) return null;
   const legs = raw.flatMap((x) => {
     if (!isRecord(x) || (x.cp !== "call" && x.cp !== "put")) return [];
-    const K = num(x.K), qty = num(x.qty);
-    return K !== null && qty !== null ? [{ id: nextId++, cp: x.cp as CP, K, qty, sigmaPct: num(x.sigmaPct) ?? NaN }] : [];
+    return [{ id: nextId++, cp: x.cp as CP, K: num(x.K) ?? NaN, qty: num(x.qty) ?? NaN, sigmaPct: num(x.sigmaPct) ?? NaN }]; // 清空的格子照样空着,由页面提示;悄悄少一条腿,合计就错了
   });
   return legs.length ? legs : null;
 }
-const presetLegs = (id: PresetId, m: MarketState): Omit<LegRow, "id">[] => {
+const smileOf = ({ pair, S, rd, rf, T, sigma, rr25, bf25 }: MarketState) => pairSmile(pair, { S, rd, rf, T, sigma, rr25, bf25 });
+const presetLegs = (id: PresetId, m: MarketState, smile: SmileModel | null): Omit<LegRow, "id">[] => {
   const c = pairConv(m.pair);
-  return preset(id, m, m.sigma, defaultDelta(c, m.T), c.atm).map((l) => ({ cp: l.cp, K: +l.K.toFixed(c.spotPrecision), qty: l.qty, sigmaPct: NaN }));
+  return preset(id, m, m.sigma, defaultDelta(c, m.T), c.atm, smile?.rows).map((l) => ({ cp: l.cp, K: +l.K.toFixed(c.spotPrecision), qty: l.qty, sigmaPct: NaN }));
 };
-const presetRows = (id: PresetId, m: MarketState): LegRow[] => presetLegs(id, m).map((l) => ({ id: nextId++, ...l }));
+const presetRows = (id: PresetId, m: MarketState, smile: SmileModel | null = null): LegRow[] => presetLegs(id, m, smile).map((l) => ({ id: nextId++, ...l }));
 /** 现在这几条腿是不是按当前行情取的某个预设。行情变了、或手动改过,就不再是 */
-const matchPreset = (rows: LegRow[], m: MarketState): PresetId | undefined => PRESETS.find((p) => {
-  const want = presetLegs(p.id, m);
+const matchPreset = (rows: LegRow[], m: MarketState, smile: SmileModel | null): PresetId | undefined => PRESETS.find((p) => {
+  const want = presetLegs(p.id, m, smile);
   return want.length === rows.length && want.every((w, i) => (["cp", "K", "qty", "sigmaPct"] as const).every((k) => Object.is(w[k], rows[i][k])));
 })?.id;
 const parseSaved = (r: unknown): Saved | null =>
@@ -61,11 +61,13 @@ export default function StrategyBuilder() {
   if (!(mkt.pair in st)) setSt({ ...st, [mkt.pair]: presetRows("straddle", mkt) });
   const rows = useMemo(() => st[mkt.pair] ?? [], [st, mkt.pair]);
   const setLegs = (f: (l: LegRow[]) => LegRow[]) => setSt((s) => ({ ...s, [mkt.pair]: f(s[mkt.pair] ?? []) }));
-  const active = useMemo(() => matchPreset(rows, mkt), [rows, mkt]);
   const [useSmile, setUseSmile] = useKept("strategy.useSmile", false);
+  const smile = useMemo(() => (useSmile ? smileOf(mkt) : null), [useSmile, mkt]);
+  const active = useMemo(() => matchPreset(rows, mkt, smile), [rows, mkt, smile]);
+  /** 正停在某个预设上时,行权价跟着换口径重取;手动改过的不动 */
+  const toggle = (on: boolean) => { setUseSmile(on); if (active) setLegs(() => presetRows(active, mkt, on ? smileOf(mkt) : null)); };
   useEffect(() => save(KEY, Object.fromEntries(Object.entries(st).map(([p, legs]) => [p, legs.map(({ cp, K, qty, sigmaPct }) => ({ cp, K, qty, sigmaPct }))]))), [st]);
 
-  const smile = useMemo(() => (useSmile ? pairSmile(mkt.pair, { S, rd, rf, T, sigma, rr25, bf25 }) : null), [useSmile, mkt.pair, S, rd, rf, T, sigma, rr25, bf25]);
   const legs = useMemo((): Leg[] => rows.map((l) => ({ cp: l.cp, K: l.K, qty: l.qty, sigma: smile ? smile.vol(l.K) : Number.isFinite(l.sigmaPct) ? l.sigmaPct / 100 : sigma })), [rows, smile, sigma]);
 
   const errs = marketErrors(mkt);
@@ -97,7 +99,7 @@ export default function StrategyBuilder() {
       <Card title="腿" className="lg:col-span-2" actions={<CopyBtn text={tsv} disabled={!res}>复制到 Excel</CopyBtn>}>
         <div role="group" aria-label="预设策略" className="mb-3 flex flex-wrap gap-2">
           {PRESETS.map((p) => (
-            <button key={p.id} type="button" aria-pressed={active === p.id} onClick={() => setLegs(() => presetRows(p.id, mkt))}
+            <button key={p.id} type="button" aria-pressed={active === p.id} onClick={() => setLegs(() => presetRows(p.id, mkt, smile))}
               className={`rounded-md border px-2.5 py-1.5 text-xs font-semibold ${active === p.id ? "border-gold bg-gold/15 text-gold" : "border-line bg-panel2 text-slate2 hover:text-cloud"}`}>{p.label}</button>
           ))}
         </div>
@@ -119,10 +121,10 @@ export default function StrategyBuilder() {
         </ul>
         <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2">
           <Btn onClick={() => setLegs((ls) => [...ls, { id: nextId++, cp: "call", K: +S.toFixed(prec), qty: 1, sigmaPct: NaN }])}>+ 加一条腿</Btn>
-          <Check checked={useSmile} onChange={setUseSmile}>各腿从微笑取 σ(RR {fmtPct(rr25, 2)},BF {fmtPct(bf25, 2)},在微笑页改)</Check>
+          <Check checked={useSmile} onChange={toggle}>各腿从微笑取 σ(RR {fmtPct(rr25, 2)},BF {fmtPct(bf25, 2)},在微笑页改)</Check>
         </div>
         <Errors items={errs} />
-        <Note>{useSmile ? "" : "σ 空着就用顶部的 ATM σ,要和市场报价一致就勾选从微笑取;"}行权价不跟着行情动,行情变了再点一次预设才会重取。</Note>
+        <Note>{useSmile ? "25Δ 预设的行权价也用微笑页的锚点;" : "σ 空着就用顶部的 ATM σ,要和市场报价一致就勾选从微笑取;"}行权价不跟着行情动,行情变了再点一次预设才会重取。</Note>
         {smile && !smile.exact && <Note><b className="text-crimson">微笑页的 RR/BF 超出 SABR 能表达的形状,这里的波动率只是近似。</b></Note>}
       </Card>
 

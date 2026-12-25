@@ -3,7 +3,7 @@ import { describe, it, expect } from "vitest";
 import { cashDigital, assetDigital, smileDigital, oneTouch, noTouch, hitProbability } from "./digital";
 import { gkPrice, gk, type GKInputs } from "./gk";
 import { priceStrategy, payoffCurve, preset } from "./strategy";
-import { autoVolStep, ladder, defaultSpotShocks, defaultVolShocks } from "./ladder";
+import { autoVolStep, ladder } from "./ladder";
 import { PAIRS, pairConv, yearFrac } from "./conventions";
 import { runSelfTests } from "./selftest";
 
@@ -107,7 +107,7 @@ describe("策略引擎", () => {
 
 describe("情景矩阵", () => {
   it("中心格 = 基准(PnL=0);spot上移看涨PnL为正", () => {
-    const g = ladder({ cp: "call", base: b, spotShocks: defaultSpotShocks, volShocks: defaultVolShocks, notional: 1e6 });
+    const g = ladder({ cp: "call", base: b, spotShocks: [-0.02, -0.01, 0, 0.01, 0.02], volShocks: [-0.02, -0.01, 0, 0.01, 0.02], notional: 1e6 });
     const midRow = g[Math.floor(g.length / 2)];
     const mid = midRow[Math.floor(midRow.length / 2)];
     near(mid.pnl, 0, 1e-9);

@@ -37,11 +37,6 @@ export function impliedBasis(
   return impliedRd(S, Fmkt, rf, T, comp) - rd;
 }
 
-/** 年化 carry(正=做多外币吃正 carry 的方向标注由 UI 解释) */
-export function carry(rd: number, rf: number): number {
-  return rd - rf;
-}
-
 /** 货币市场单利报价(各币种自己的天数基准)⇄ 连续复利(ACT/365):期末本息相同 */
 export const simpleToCont = (r: number, days: number, basis: DayBasis): number => (Math.log1p(r * yearFrac(days, basis)) * 365) / days;
 export const contToSimple = (c: number, days: number, basis: DayBasis): number => Math.expm1((c * days) / 365) / yearFrac(days, basis);

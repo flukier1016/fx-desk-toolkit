@@ -1,8 +1,8 @@
 import { describe, it, expect } from "vitest";
 import { DEFAULT_MARKET, defaultMarket, isPair, marketErrors, patchMarket, PRICING, sanitizeMarket, parseMarketJson, switchPair, remember } from "./marketState";
-import { PAIRS, defaultDelta } from "./conventions";
+import { PAIRS, defaultDelta, initRate } from "./conventions";
 import { calibrateSabr } from "./sabr";
-import { smileStrikes } from "./smile";
+import { smileNodes, smileStrikes } from "./smile";
 import { fwd } from "./gk";
 import { decimals, fmt, fmtPct, fmtSigned, plain } from "./format";
 
@@ -68,6 +68,13 @@ describe("切换货币对", () => {
   it("记忆里的坏值不会带回来", () => {
     expect(switchPair(DEFAULT_MARKET, "GBPUSD", { GBPUSD: { ...defaultMarket("GBPUSD"), S: NaN } }).S).toBe(1.27);
   });
+  it("初值:利率按币种取,波动率和微笑报价是登记的百分数除以 100", () => {
+    for (const c of PAIRS) {
+      const m = defaultMarket(c.symbol), i = c.init; expect([m.S, m.rd, m.rf], c.symbol).toEqual([i.S, initRate(c.quote), initRate(c.base)]);
+      expect([m.sigma, m.rr25, m.bf25, m.rr10, m.bf10].map((x) => +(x * 100).toFixed(10)), c.symbol).toEqual([i.atm, i.rr25, i.bf25, i.rr10, i.bf10]);
+    }
+    expect(smileNodes({ atm: 0.1, rr25: 0.01, bf25: 0.002, rr10: 0.02, bf10: 0.006 }).map((n) => `${n.label} ${n.xCallDelta}`)).toEqual(["10ΔC 0.1", "25ΔC 0.25", "ATM 0.5", "25ΔP 0.75", "10ΔP 0.9"]);
+  });
   it("每个货币对的初值都能用:SABR 三点精确校准,行权价排序正确", () => {
     for (const c of PAIRS) for (const T of [0.02, 0.25, 1]) {
       const m = defaultMarket(c.symbol), F = fwd(m.S, m.rd, m.rf, T);
@@ -87,6 +94,7 @@ describe("数字显示", () => {
     for (const x of [NaN, Infinity, -Infinity]) { expect(fmt(x)).toBe("—"); expect(fmtPct(x)).toBe("—"); expect(fmtSigned(x)).toBe("—"); expect(plain(x, 2)).toBe(""); }
     expect(fmt(-1e-9, 4)).toBe("0.0000"); expect(fmtPct(-1e-9, 2)).toBe("0.00%"); expect(plain(-1e-9, 2)).toBe("0.00");
     expect(fmt(1234567.891, 1)).toBe("1,234,567.9"); expect(fmt(-0.05, 2)).toBe("-0.05");
+    expect([fmtPct(0.1234, 2), fmtPct(-0.055), fmtPct(1, 0)]).toEqual(["12.34%", "-5.500%", "100%"]);
     expect(fmtSigned(12, 1)).toBe("+12.0"); expect(fmtSigned(-12, 1)).toBe("-12.0"); expect(fmtSigned(-0.001, 1)).toBe("0.0"); expect(fmtSigned(0)).toBe("0");
   });
 });

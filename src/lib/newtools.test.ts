@@ -30,7 +30,7 @@ describe("NDF", () => {
     expect(ndfValue(-1, 1e6, 7.2, 7.1, 0.043, 0)).toBe(ndfSettle(-1, 1e6, 7.2, 7.1));
     expect(ndfValue(1, 1e6, 7.2, 7.25, 0.043, 90)).toBeCloseTo(6896.5517 / 1.01075, 3);
   });
-  it("NDF 高于境内远期 ⇒ NDF 隐含的人民币收益率更高", () => expect(yieldGap(7.17, 7.157, 7.2, 0.043, 91, "ACT/365")).toBeGreaterThan(0));
+  it("NDF 比境内远期高 130 点 ⇒ 隐含的人民币收益率高 73.2 bp", () => expect(yieldGap(7.17, 7.157, 7.2, 0.043, 91, "ACT/365")).toBeCloseTo(((0.013 / 7.2) * (1 + (0.043 * 91) / 360) * 365) / 91, 14));
 });
 
 describe("交叉汇率", () => {

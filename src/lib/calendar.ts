@@ -5,6 +5,7 @@
  *  远期:1 个月以内顺延(following);1 个月起修正顺延(modified following),即期是当月最后营业日则落在目标月最后营业日(end-end)。
  *  期权:按周的从交易日数 7 的倍数得到期日;按月的先定交割日,再找“即期日正好是它”的那天。境内按周的也从交割日倒推。
  *        假日照样可以到期,只有周末和 1 月 1 日不行;境内要在交易中心行权,还得避开人民币假日。
+ *        境内的算法见外汇交易中心《产品指南(外汇市场)》V4.3(2025 年 4 月)外汇期权部分,里面两个美元人民币的例子都对得上。
  */
 import { addDays, addMonths, isWeekend, parseIso, toIso } from "./dates";
 import { HOLIDAYS, HOLIDAY_END, HOLIDAY_START } from "./holidays";

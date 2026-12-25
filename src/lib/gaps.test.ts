@@ -80,6 +80,8 @@ describe("结构、策略、头寸、障碍", () => {
   it("恰好 7 天算 1 周内;缺名义的记录读不进来", () => {
     const p: Position = { id: "a", ts: 0, pair: "USDCNY", side: "buy", cp: "call", K: 7.2, sigma: 0.06, notional: 1e6, expiry: "2027-01-01", note: "" }, now = parseIso("2026-12-25");
     expect(bucketRisk(valueBook([p], { ...m, pair: "USDCNY" }, now)).map((b) => b.n)).toEqual([1, 0, 0, 0, 0, 0]);
+    const at = (iso: string) => bucketRisk(valueBook([{ ...p, expiry: iso }], { ...m, pair: "USDCNY" }, now)).find((b) => b.n)!.label;
+    expect([at("2027-01-06"), at("2027-01-07"), at("2027-02-03"), at("2027-02-04")]).toEqual(["1W 以内", "1M", "1M", "3M"]); // 12、13、40、41 天:上界含在本桶
     const { notional: _, ...bad } = p; expect(parseBook([bad, p], { pair: "USDCNY", S: 7.2 }, 0)).toHaveLength(1);
   });
   const c = { S: 100, K: 100, rd: 0.03, rf: 0.01, sigma: 0.2, T: 1 };

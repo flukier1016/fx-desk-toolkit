@@ -274,7 +274,7 @@ describe("与 Heston、局部波动率两个完整模型比", () => {
   // 类型、远期离现价是否超过 1 个标准差、条数;平均误差:只用 ATM 波动率、计入微笑、两个模型差的一半;计入微笑的最大误差
   it.each<[Type, boolean, number, number, number, number, number]>([
     ["nt", false, 100, 3.0, 1.4, 1.3, 7.2], ["dnt", false, 60, 4.3, 2.1, 3.3, 9.5], ["plain", false, 400, 10.6, 2.6, 2.7, 23], ["reverse", false, 340, 27, 8.3, 5.1, 103], ["forward", false, 100, 52, 22, 24, 149],
-    ["nt", true, 20, 2.8, 1.9, 0.9, 8.0], ["dnt", true, 12, 3.4, 1.7, 2.0, 4.2], ["plain", true, 80, 13, 4.5, 3.1, 28], ["reverse", true, 56, 16.5, 5.2, 2.8, 35], ["forward", true, 17, 40, 21, 20, 136],
+    ["nt", true, 20, 2.8, 1.95, 0.87, 8.6], ["dnt", true, 12, 3.4, 1.8, 2.0, 4.4], ["plain", true, 80, 13, 4.4, 3.1, 28], ["reverse", true, 56, 16.5, 5.1, 2.8, 35], ["forward", true, 17, 40, 21, 20, 136],
   ])("%s,远期离现价超过 1 个标准差 %s:平均和最大误差与文档一致", (type, wide, n, flat, ours, gap, worst) => {
     const e = errors.filter((x) => x.type === type && x.wide === wide), mean = (k: "flat" | "ours" | "gap") => e.reduce((a, x) => a + Math.abs(x[k]), 0) / e.length, close = (a: number, b: number) => near(a / b, 1, 0.03, `${type} ${wide}`);
     expect(e).toHaveLength(n); close(mean("flat"), flat); close(mean("ours"), ours); close(mean("gap"), gap); close(Math.max(...e.map((x) => Math.abs(x.ours))), worst);

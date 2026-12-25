@@ -4,11 +4,11 @@
   exact   同一套拼法用 mpmath 40 位精度重算:希腊字母对即期和波动率直接求导,三元方程组用矩阵解,
           敲出价由反射原理对终值区间积分,双边不触碰用特征函数展开。
   models  两个完整模型的价格,量 vanna-volga 离“真实”有多远。Heston 用 QuantLib 的二维有限差分,
-          局部波动率由同一个波动率曲面按 Dupire 公式推出、再解一维有限差分。两个模型的香草价相同,
+          局部波动率由同一个 Heston 按 Dupire 公式推出、再解一维有限差分。两个模型的香草价相同,
           障碍价却不同:一个把微笑全归给随机波动率,一个全归给即期水平,市场价通常落在两者之间。
 
 用法:pip install mpmath numpy scipy QuantLib && python3 scripts/reference/vannavolga.py [exact|models]
-exact 几秒;models 约 10 分钟(12 个市场逐个算)。
+exact 几秒;models 约 5 分钟(12 个市场,两路并行)。
 """
 import json
 import sys
@@ -197,29 +197,59 @@ CASES = [  # 名称, S, rd, rf, T, (v0, kappa, theta, xi, rho)
 RANGES = [(.6, .6), (1., 1.), (1.5, 1.5), (2., 2.), (.7, 1.6), (1.6, .7)]  # 双边不触碰:下边、上边离现价几个标准差
 
 
-def local_vol(black, drift, T, scale, nt=70, nx=121, reach=8.0):
-    """Dupire 公式(Gatheral 的总方差写法)。坐标 z = ln(K/F)/(scale·√t),节点跟着期限展开"""
-    from scipy.interpolate import RectBivariateSpline
-    ts, zs = np.linspace(np.sqrt(.005 * T), np.sqrt(1.02 * T), nt) ** 2, np.linspace(-reach, reach, nx)
-    rate = np.array([[black(t, drift * t + z * scale * np.sqrt(t)) ** 2 for z in zs] for t in ts])
-    f = RectBivariateSpline(np.log(ts), zs, rate, kx=3, ky=3)
+def heston_cf(heston, t, panels=200):
+    """求积节点 u、权重,ln(S_t/F_t) 的特征函数在 u − i/2 处的值,以及它对期限的导数(由 Riccati 方程直接得到)。
+    节点越靠近零越密,一直取到特征函数小于 1e-19 为止"""
+    v0, kappa, theta, xi, rho = heston
+    top = max(45 * xi / (np.sqrt(1 - rho ** 2) * (v0 + kappa * theta * t)), 9.5 / np.sqrt(min(v0, theta) * t))
+    edge = top * np.linspace(0, 1, panels + 1) ** 3
+    xg, wg = np.polynomial.legendre.leggauss(16)
+    u, w = (edge[:-1, None] + np.diff(edge)[:, None] * (xg + 1) / 2).ravel(), (np.diff(edge)[:, None] * wg / 2).ravel()
+    z = u - .5j
+    b, q = kappa - 1j * rho * xi * z, z * z + 1j * z
+    d = np.sqrt(b * b + xi * xi * q)
+    g, e = (b - d) / (b + d), np.exp(-d * t)
+    D = (b - d) / xi ** 2 * (1 - e) / (1 - g * e)
+    phi = np.exp(kappa * theta / xi ** 2 * ((b - d) * t - 2 * np.log((1 - g * e) / (1 - g))) + D * v0)
+    return u, w, phi, phi * (kappa * theta * D + v0 * (xi ** 2 * D * D / 2 - b * D - q / 2))
+
+
+def heston_vol(heston, T, x):
+    """行权价 F·e^x 的隐含波动率。不用 QuantLib 的 HestonBlackVolSurface:美元港币那种 1% 的波动率上它会差 1 bp 以上"""
+    from scipy.optimize import brentq
+    from scipy.stats import norm
+    u, w, phi, _ = heston_cf(heston, T)
+    call = 1 - np.exp(x / 2) / np.pi * np.sum((np.exp(-1j * u * x) * phi).real / (u * u + .25) * w)  # 以远期价为 1
+    return brentq(lambda s: norm.cdf(-x / s + s / 2) - np.exp(x) * norm.cdf(-x / s - s / 2) - call, 1e-6, 3, xtol=1e-14) / np.sqrt(T)
+
+
+def local_vol(heston, T, nt=100, nz=481, reach=7.0, dense=.6):
+    """局部方差 = 给定即期时瞬时方差的条件期望,由特征函数直接积分(Dupire 公式的分子分母),不对隐含波动率求差分。
+    波动率的波动率很大时,方差常常贴着零走,局部波动率在远期附近有个很窄的坑,所以坐标 z = ln(K/F)/√(θt) 的节点在零附近加密"""
+    theta = heston[2]
+    zs = dense * np.sinh(np.linspace(-1, 1, nz) * np.arcsinh(reach / dense))
+    ss = np.linspace(.03, 1, nt) * np.sqrt(T)  # 时间按 √t 等距
+    rows = []
+    for s in ss:
+        u, w, phi, phi_t = heston_cf(heston, s * s)
+        wave = np.exp(-1j * np.outer(zs * np.sqrt(theta) * s, u))
+        num, den = -(wave @ (phi_t / (u * u + .25) * w)).real, (wave @ (phi * w)).real
+        ok = np.flatnonzero((den > 1e-10 * den.max()) & (num > 0))  # 尾部的密度小到只剩舍入误差,沿用最近的有效值
+        rows.append(np.interp(np.arange(nz), ok, 2 * num[ok] / den[ok]))
+    rows = np.array(rows)
 
     def vol(t, y):
-        t = max(t, ts[0])
-        s = scale * np.sqrt(t)
-        z = np.clip(y / s, -reach, reach)
-        g = lambda i, j: f.ev(np.full_like(z, np.log(t)), z, dx=i, dy=j)  # noqa: E731
-        r, rz = g(0, 0), g(0, 1)
-        w, w_t, w_y, w_yy = r * t, r + g(1, 0) - z * rz / 2, rz * t / s, g(0, 2) * t / s ** 2
-        dens = 1 - y / w * w_y + (-.25 - 1 / w + (y / w) ** 2) * w_y ** 2 / 4 + w_yy / 2
-        return np.sqrt(np.clip(w_t / np.maximum(dens, 1e-3), 1e-5, 1.))
+        s = max(np.sqrt(t), ss[0])
+        i = min(np.searchsorted(ss, s, side="right") - 1, nt - 2)
+        a = min((s - ss[i]) / (ss[i + 1] - ss[i]), 1)
+        return np.sqrt(np.maximum(np.interp(y / (np.sqrt(theta) * s), zs, (1 - a) * rows[i] + a * rows[i + 1]), 1e-10))
     return vol
 
 
 def fd_knock_out(vol, S, rd, rf, T, down, up, pays, sd, nx=800, nt=300, wide=8):
-    """一维有限差分:障碍正好在网格边界上(只有一边时另一边放得很远),头 4 步全隐式、之后 Crank-Nicolson,一次解多个赔付"""
+    """一维有限差分:障碍正好在网格边界上(没有障碍的一边放得很远),头 4 步全隐式、之后 Crank-Nicolson,一次解多个赔付"""
     from scipy.linalg import solve_banded
-    x0 = np.log(down / S) if down else min(-wide * sd, np.log(up / S) - 3 * sd)
+    x0 = np.log(down / S) if down else min(-wide * sd, (np.log(up / S) if up else 0) - 3 * sd)
     x = np.linspace(x0, np.log(up / S) if up else max(wide * sd, x0 + 3 * sd), nx + 1)
     h, mid = x[1] - x[0], slice(1, -1)
     at_b, far = [i for i, H in ((0, down), (-1, up)) if H], [i for i, H in ((0, down), (-1, up)) if not H]
@@ -249,53 +279,67 @@ def fd_knock_out(vol, S, rd, rf, T, down, up, pays, sd, nx=800, nt=300, wide=8):
     return np.array([np.prod([X[q] / (X[q] - X[p]) for q in range(4) if q != p]) for p in range(4)]) @ V[i:i + 4]
 
 
-def models():
+def model_market(i):
+    """一个市场:从 Heston 的微笑读出 ATM、RR、BF 报价,再算两个模型的障碍价"""
     import QuantLib as ql
     from scipy.interpolate import CubicSpline
     from scipy.optimize import brentq
     from scipy.stats import norm
-    markets, rows = [], []
-    for i, (name, S, rd, rf, T, (v0, kappa, theta, xi, rho)) in enumerate(CASES):
-        today, dc, days = ql.Date(25, 12, 2026), ql.Actual365Fixed(), round(365 * T)
-        ql.Settings.instance().evaluationDate = today
-        T = days / 365
-        curve = lambda r: ql.YieldTermStructureHandle(ql.FlatForward(today, r, dc))  # noqa: E731
-        heston = ql.HestonModel(ql.HestonProcess(curve(rd), curve(rf), ql.QuoteHandle(ql.SimpleQuote(S)), v0, kappa, theta, xi, rho))
-        surf = ql.HestonBlackVolSurface(ql.HestonModelHandle(heston))
-        F = S * np.exp((rd - rf) * T)
-        # 从 Heston 的微笑上读出 ATM(零 delta 跨式)和 25Δ(远期 delta)报价
-        xs = np.linspace(-6, 6, 161) * np.sqrt(theta * T)
-        spline = CubicSpline(xs, [surf.blackVol(T, float(F * np.exp(x)), True) for x in xs])
-        delta = lambda x: norm.cdf(-x / (spline(x) * np.sqrt(T)) + spline(x) * np.sqrt(T) / 2)  # noqa: E731
-        reach = 3 * np.sqrt(theta * T)
-        put, atm, call = (float(spline(brentq(lambda x: delta(x) - d, -reach, reach))) for d in (.75, .5, .25))
-        sd = atm * np.sqrt(T)
-        markets.append(dict(name=name, S=S, rd=rd, rf=rf, T=T, sigma=round(atm, 7), rr25=round(call - put, 7), bf25=round((call + put) / 2 - atm, 7)))
-        lv = local_vol(lambda t, x: surf.blackVol(float(t), float(S * np.exp(x)), True), rd - rf, T, np.sqrt(theta))
-        engines = [ql.FdHestonBarrierEngine(heston, k, 200, 40) for k in (100, 200)]
-        for ud, sgn in (("up", 1), ("down", -1)):
-            for b in (.4, .7, 1.2, 1.8, 2.5):
-                B = S * np.exp(sgn * b * sd)
-                book = [("nt", 0.)] + [(cp, F * np.exp(z * sd)) for cp in ("call", "put") for z in (-1., -.3, .3, 1.)]
-                book = [(k, K) for k, K in book if not (k == "call" and ud == "up" and K >= B * .997 or k == "put" and ud == "down" and K <= B * 1.003)]
-                pays = [(lambda s: np.ones_like(s)) if k == "nt" else (lambda s, K=K: np.maximum(s - K, 0)) if k == "call" else (lambda s, K=K: np.maximum(K - s, 0)) for k, K in book]
-                for (k, K), local in zip(book, fd_knock_out(lv, S, rd, rf, T, *((None, B) if ud == "up" else (B, None)), pays, sd)):
-                    pay = ql.CashOrNothingPayoff(ql.Option.Call, 1e-6 * S, 1.) if k == "nt" else ql.PlainVanillaPayoff(ql.Option.Call if k == "call" else ql.Option.Put, float(K))
-                    opt, npv = ql.BarrierOption(ql.Barrier.UpOut if ud == "up" else ql.Barrier.DownOut, float(B), 0., pay, ql.EuropeanExercise(today + days)), []
-                    for e in engines:
-                        opt.setPricingEngine(e)
-                        npv.append(opt.NPV())
-                    rows.append([i, k, ud, short(K, 7), short(B, 7), short(2 * npv[1] - npv[0]), short(local)])  # 时间步长外推
-        for down, up in RANGES:
-            L, U = float(S * np.exp(-down * sd)), float(S * np.exp(up * sd))
-            opt = ql.DoubleBarrierOption(ql.DoubleBarrier.KnockOut, L, U, 0., ql.CashOrNothingPayoff(ql.Option.Call, 1e-6 * S, 1.), ql.EuropeanExercise(today + days))
-            npv = []
-            for k in (100, 200):  # 区间窄、波动率的波动率大时,默认的分裂格式会发散,这里用全隐式再外推
-                opt.setPricingEngine(ql.FdHestonDoubleBarrierEngine(heston, k, 100, 40, 0, ql.FdmSchemeDesc.ImplicitEuler()))
-                npv.append(opt.NPV())
-            rows.append([i, "dnt", "", short(L, 7), short(U, 7), short(2 * npv[1] - npv[0]), short(fd_knock_out(lv, S, rd, rf, T, L, U, [np.ones_like], sd)[0])])
-        print(name, f"ATM {atm:.3%} RR {call - put:.3%}", sum(r[0] == i for r in rows), flush=True)
-    return dict(cols=["market", "kind", "ud", "K", "B", "heston", "local"], markets=markets, rows=rows)
+    (name, S, rd, rf, T, (v0, kappa, theta, xi, rho)), rows = CASES[i], []
+    today, dc, days = ql.Date(25, 12, 2026), ql.Actual365Fixed(), round(365 * T)
+    ql.Settings.instance().evaluationDate = today
+    T = days / 365
+    curve = lambda r: ql.YieldTermStructureHandle(ql.FlatForward(today, r, dc))  # noqa: E731
+    heston = ql.HestonModel(ql.HestonProcess(curve(rd), curve(rf), ql.QuoteHandle(ql.SimpleQuote(S)), v0, kappa, theta, xi, rho))
+    F, df = S * np.exp((rd - rf) * T), np.exp(-rd * T)
+    # ATM 是零 delta 跨式,25Δ 用远期 delta
+    xs = np.linspace(-6, 6, 321) * np.sqrt(theta * T)
+    spline = CubicSpline(xs, [heston_vol((v0, kappa, theta, xi, rho), T, x) for x in xs])
+    delta = lambda x: norm.cdf(-x / (spline(x) * np.sqrt(T)) + spline(x) * np.sqrt(T) / 2)  # noqa: E731
+    reach = 3 * np.sqrt(theta * T)
+    put, atm, call = (float(spline(brentq(lambda x: delta(x) - d, -reach, reach))) for d in (.75, .5, .25))
+    sd = atm * np.sqrt(T)
+    market = dict(name=name, S=S, rd=rd, rf=rf, T=T, sigma=round(atm, 7), rr25=round(call - put, 7), bf25=round((call + put) / 2 - atm, 7))
+    lv = local_vol((v0, kappa, theta, xi, rho), T)
+    # 自查:局部波动率解出来的香草要和 Heston 的一样,差到 0.1 bp 波动率就停
+    x = np.array([-1.5, -.7, 0, .7, 1.5]) * sd
+    d1 = -x / (spline(x) * np.sqrt(T)) + spline(x) * np.sqrt(T) / 2
+    calls = df * F * (norm.cdf(d1) - np.exp(x) * norm.cdf(d1 - spline(x) * np.sqrt(T)))
+    solved = fd_knock_out(lv, S, rd, rf, T, None, None, [lambda s, K=K: np.maximum(s - K, 0) for K in F * np.exp(x)], sd, nx=2400, wide=14)
+    off = max(abs(1e4 * (solved - calls) / (df * F * np.sqrt(T) * norm.pdf(d1))))
+    assert off < .1, (name, off)
+
+    engines = [ql.FdHestonBarrierEngine(heston, k, 200, 40) for k in (100, 200)]
+    for ud, sgn in (("up", 1), ("down", -1)):
+        for b in (.4, .7, 1.2, 1.8, 2.5):
+            B = S * np.exp(sgn * b * sd)
+            book = [("nt", 0.)] + [(cp, F * np.exp(z * sd)) for cp in ("call", "put") for z in (-1., -.3, .3, 1.)]
+            book = [(k, K) for k, K in book if not (k == "call" and ud == "up" and K >= B * .997 or k == "put" and ud == "down" and K <= B * 1.003)]
+            pays = [(lambda s: np.ones_like(s)) if k == "nt" else (lambda s, K=K: np.maximum(s - K, 0)) if k == "call" else (lambda s, K=K: np.maximum(K - s, 0)) for k, K in book]
+            for (k, K), local in zip(book, fd_knock_out(lv, S, rd, rf, T, *((None, B) if ud == "up" else (B, None)), pays, sd)):
+                pay = ql.CashOrNothingPayoff(ql.Option.Call, 1e-6 * S, 1.) if k == "nt" else ql.PlainVanillaPayoff(ql.Option.Call if k == "call" else ql.Option.Put, float(K))
+                opt, npv = ql.BarrierOption(ql.Barrier.UpOut if ud == "up" else ql.Barrier.DownOut, float(B), 0., pay, ql.EuropeanExercise(today + days)), []
+                for e in engines:
+                    opt.setPricingEngine(e)
+                    npv.append(opt.NPV())
+                rows.append([i, k, ud, short(K, 7), short(B, 7), short(2 * npv[1] - npv[0]), short(local)])  # 时间步长外推
+    for down, up in RANGES:
+        L, U = float(S * np.exp(-down * sd)), float(S * np.exp(up * sd))
+        opt = ql.DoubleBarrierOption(ql.DoubleBarrier.KnockOut, L, U, 0., ql.CashOrNothingPayoff(ql.Option.Call, 1e-6 * S, 1.), ql.EuropeanExercise(today + days))
+        npv = []
+        for k in (100, 200):  # 区间窄、波动率的波动率大时,默认的分裂格式会发散,这里用全隐式再外推
+            opt.setPricingEngine(ql.FdHestonDoubleBarrierEngine(heston, k, 100, 40, 0, ql.FdmSchemeDesc.ImplicitEuler()))
+            npv.append(opt.NPV())
+        rows.append([i, "dnt", "", short(L, 7), short(U, 7), short(2 * npv[1] - npv[0]), short(fd_knock_out(lv, S, rd, rf, T, L, U, [np.ones_like], sd)[0])])
+    print(name, f"ATM {atm:.3%} RR {call - put:.3%} 香草还原最多差 {off:.3f} bp 波动率", len(rows), flush=True)
+    return market, rows
+
+
+def models():
+    from concurrent.futures import ProcessPoolExecutor
+    with ProcessPoolExecutor(2) as pool:
+        markets, rows = zip(*pool.map(model_market, range(len(CASES))))
+    return dict(cols=["market", "kind", "ud", "K", "B", "heston", "local"], markets=list(markets), rows=[r for part in rows for r in part])
 
 
 def main():

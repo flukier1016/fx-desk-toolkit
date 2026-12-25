@@ -1,0 +1,90 @@
+import { describe, it, expect } from "vitest";
+import { inCoverage, FWD_TENORS, optionDates, pairCal, spotDate, tenorDate } from "./calendar";
+import { addDays, parseIso, toIso } from "./dates";
+import { mmBasis } from "./conventions";
+import { NDF_CCYS } from "./ndf";
+import { triangular } from "./cross";
+import { buildVolCurve } from "./volterm";
+import { buildStructure } from "./structures";
+import { buildSmile, pairSmile } from "./surface";
+import { payoffStats } from "./strategy";
+import { bucketRisk, parseBook, valueBook, type Position } from "./book";
+import { barrierGreeks } from "./barrier";
+import { fwd, gk, gkPrice, strikeFromDelta, type DeltaConv } from "./gk";
+
+/** 第二轮审查往代码里植入错误,这些地方原来的测试拦不住;期望值都是手算或 mpmath 另算的 */
+const near = (a: number, b: number, tol: number, msg?: string) => expect(Math.abs(a - b), `${msg ?? ""} ${a} vs ${b}`).toBeLessThanOrEqual(tol);
+const cal = (p: string) => pairCal(p.slice(0, 3), p.slice(3));
+const spot = (p: string, day: string) => toIso(spotDate(parseIso(day), cal(p)));
+
+describe("日历", () => {
+  it("假日表的首尾两天都算覆盖到", () => expect(["2026-12-24", "2026-12-25", "2027-12-31", "2028-01-01"].map((x) => inCoverage(parseIso(x)))).toEqual([false, true, true, false]));
+  it("T+1 的货币对", () => expect([spot("USDPHP", "2027-03-01"), spot("USDTRY", "2027-03-01"), spot("USDCAD", "2027-03-01"), spot("USDMXN", "2027-03-01")]).toEqual(["2027-03-02", "2027-03-02", "2027-03-02", "2027-03-03"]));
+  it("月末对月末:即期是 2 月最后营业日 26 日,1M 是 3 月 31 日,不是 26 日之后的 30 日", () => {
+    const at = (t: string) => toIso(tenorDate(parseIso("2027-02-26"), FWD_TENORS.find((x) => x.label === t)!, cal("EURUSD")));
+    expect([at("1M"), at("2M"), at("1Y")]).toEqual(["2027-03-31", "2027-04-30", "2028-02-29"]);
+  });
+  it.each([
+    ["GBPUSD", "2026-12-23", "2026-12-29", "12 月 28 日英国补假"], ["USDCNY", "2027-09-13", "2027-09-16", "15 日中秋"], ["USDCHF", "2027-05-13", "2027-05-18", "17 日圣灵降临节"],
+    ["USDCAD", "2027-07-30", "2027-08-03", "2 日市政假日"], ["USDJPY", "2027-02-22", "2027-02-25", "23 日天皇诞辰不计数"],
+  ])("%s %s → %s(%s)", (p, day, want) => expect(spot(p, day)).toBe(want));
+  it("期权:交割日永远等于到期日的即期日(元旦挤掉的那天除外)", () => {
+    for (const p of ["EURUSD", "USDJPY", "USDCNY", "USDCNH", "GBPUSD", "USDCAD"]) for (let t = parseIso("2027-01-04"); t < parseIso("2027-03-01"); t = addDays(t, 1)) for (const x of FWD_TENORS) {
+      if (new Date(t).getUTCDay() % 6 === 0) continue;
+      const { expiry, delivery } = optionDates(t, x, cal(p)); if (!inCoverage(delivery)) continue;
+      const own = spotDate(expiry, cal(p)); expect(own <= delivery, `${p} ${toIso(t)} ${x.label}`).toBe(true);
+      if (own !== delivery) expect([...Array(6)].map((_, i) => toIso(addDays(expiry, i + 1))).some((s) => s.endsWith("-01-01") || p === "USDCNY"), `${p} ${toIso(t)} ${x.label}`).toBe(true);
+    }
+  });
+});
+
+describe("天数基准、套利、期限结构", () => {
+  it("货币市场基准:SGD、INR 是 ACT/365", () => { expect([mmBasis("SGD"), mmBasis("GBP"), mmBasis("AUD"), mmBasis("CAD"), mmBasis("USD"), mmBasis("EUR"), mmBasis("CHF")]).toEqual(["ACT/365", "ACT/365", "ACT/365", "ACT/365", "ACT/360", "ACT/360", "ACT/360"]); expect(NDF_CCYS.find((x) => x.ccy === "INR")!.basis).toBe("ACT/365"); });
+  it("没有套利时,报的是差得较少的那个方向:7.06 − 7.20 = −0.14", () => near(triangular({ bid: 7.0, ask: 7.2 }, { bid: 7.06, ask: 7.15 }).profit, -0.14, 1e-12));
+  const t0 = parseIso("2026-12-25"), day = (n: number) => addDays(t0, n), node = (n: number, vol: number) => ({ label: `${n}`, day: day(n), vol });
+  it("事件日落在周末,用事件的权重:周末 0、26 日权重 2,占 7 份里的 2 份", () => near(buildVolCurve(t0, [node(7, 0.1)], 0, new Map([[day(1), 2]]))!.variance(day(1)) * 365, 0.02, 1e-14));
+  it("两个节点只隔一个周末而周末权重为 0:按日历日分摊", () => near(buildVolCurve(t0, [node(7, 0.1), node(9, 0.11)], 0)!.vol(day(8)), Math.sqrt((0.07 + 0.1089) / 2 / 8), 1e-14));
+  it("负的权重不接受", () => { expect(buildVolCurve(t0, [node(7, 0.1)], -0.5)).toBeNull(); expect(buildVolCurve(t0, [node(7, 0.1)], 1, new Map([[day(1), -1]]))).toBeNull(); });
+  it("总方差持平不算日历套利,少一点才算", () => { expect(buildVolCurve(t0, [node(1, 0.2), node(4, 0.1)])!.broken).toEqual([]); expect(buildVolCurve(t0, [node(1, 0.2), node(4, 0.0999)])!.broken.map((n) => n.label)).toEqual(["4"]); });
+});
+
+describe("微笑", () => {
+  const eur = { S: 1.1, rd: 0.043, rf: 0.022 };
+  it("1 年以上改用远期 delta:25Δ 看涨的 ln(K/F) = 0.67449σ√T + σ²T/2", () => {
+    const m = pairSmile("EURUSD", { ...eur, T: 2, sigma: 0.08, rr25: -0.01, bf25: 0.002 })!, r = m.rows.find((x) => x.label === "25ΔC")!;
+    near(Math.log(r.strike / m.F), 0.6744897501960817 * r.sigma * Math.SQRT2 + r.sigma ** 2, 1e-9);
+  });
+  it("行权价顺序颠倒的报价不接受", () => expect(buildSmile({ S: 1, rd: 0.03, rf: 0.02, T: 0.25, sigma: 0.2, rr25: -0.3, bf25: -0.04 }, "spot")).toBeNull());
+  it("市场宽跨:报价全平或 RR 为零时,换算前后的 BF 相同(原先会跑出好几个百分点)", () => {
+    for (const conv of ["spot", "forward", "pa-spot", "pa-forward"] as DeltaConv[]) for (const T of [1 / 52, 0.25, 1, 2, 5]) for (const sigma of [0.05, 0.1]) for (const bf25 of [0, 1e-6, 0.0005, 0.01]) {
+      const m = buildSmile({ ...eur, T, sigma, rr25: 0, bf25 }, conv, false, "dns", "market")!;
+      near(m.bf25, bf25, 2e-8, `${conv} T=${T}`); expect(m.exact, `${conv} T=${T} bf=${bf25}`).toBe(true);
+    }
+  });
+  it("市场宽跨:RR 很小、BF 为零或略负时,结果仍在报价附近,拟合不了会标出来", () => {
+    for (const conv of ["spot", "pa-spot", "pa-forward"] as DeltaConv[]) for (const T of [1 / 52, 0.25, 1, 5]) for (const rr25 of [-0.01, -1e-4, 1e-5, 1e-3, 0.01]) for (const bf25 of [-0.001, -1e-4, 0, 1e-4]) {
+      const m = buildSmile({ ...eur, T, sigma: 0.08, rr25, bf25 }, conv, false, "dns", "market")!;
+      near(m.bf25, bf25, 0.03 * Math.abs(rr25) + (5 * rr25 ** 2) / 0.08 + 1e-7, // 两种口径的差:PA 下两条腿 vega 不对称,是 RR 的一阶小量;其余是二阶
+        `${conv} T=${T} rr=${rr25} bf=${bf25}`);
+      if (!m.exact) continue;
+      const ms = 0.08 + bf25, sum = (vol: (K: number) => number) => (["call", "put"] as const).reduce((a, cp) => { const K = strikeFromDelta(cp, 0.25, eur.S, eur.rd, eur.rf, ms, T, conv); return a + gkPrice(cp, { ...eur, T, K, sigma: vol(K) }); }, 0);
+      near(sum(m.vol), sum(() => ms), 2e-9, `${conv} T=${T} rr=${rr25} bf=${bf25}`);
+    }
+  });
+});
+
+describe("结构、策略、头寸、障碍", () => {
+  const m = { S: 7.2, rd: 0.02, rf: 0.01, T: 1, sigma: 0.06, vol: () => 0.06 }, F = fwd(7.2, 0.02, 0.01, 1);
+  it("保护价比远期差 0.5% 也不接受:零成本做不出来", () => { expect(buildStructure("range", "buy", m, 0.995 * F)).toBe("side"); expect(buildStructure("range", "sell", m, 1.005 * F)).toBe("side"); });
+  it("损益恰好在行权价处为零:合成远期的平衡点就是远期", () => { const be = payoffStats([{ cp: "call", K: F, qty: 1, sigma: 0.06 }, { cp: "put", K: F, qty: -1, sigma: 0.06 }], { S: 7.2, rd: 0.02, rf: 0.01, T: 1 }).breakevens; expect(be).toHaveLength(1); near(be[0], 7.2 * Math.exp(0.01), 1e-9); });
+  it("恰好 7 天算 1 周内;缺名义的记录读不进来", () => {
+    const p: Position = { id: "a", ts: 0, pair: "USDCNY", side: "buy", cp: "call", K: 7.2, sigma: 0.06, notional: 1e6, expiry: "2027-01-01", note: "" }, now = parseIso("2026-12-25");
+    expect(bucketRisk(valueBook([p], { ...m, pair: "USDCNY" }, now)).map((b) => b.n)).toEqual([1, 0, 0, 0, 0, 0]);
+    const { notional: _, ...bad } = p; expect(parseBook([bad, p], { pair: "USDCNY", S: 7.2 }, 0)).toHaveLength(1);
+  });
+  const c = { S: 100, K: 100, rd: 0.03, rf: 0.01, sigma: 0.2, T: 1 };
+  it("离散监控:vega 含障碍平移随 σ 的变化(mpmath 0.1697109,平移不动的话是 0.0971940)", () => near(barrierGreeks("call", "down", "out", { ...c, B: 95 }, 12).vegaPct, 0.1697109476, 1e-6));
+  it("离散监控:delta 差分时障碍平移的方向不换边(mpmath 1.1468833)", () => near(barrierGreeks("call", "down", "out", { ...c, B: 99.999 }, 1e8).delta, 1.1468833, 1e-4));
+  it("紧贴障碍:差分点不越过障碍(mpmath delta 1.1469418、gamma −0.0114689)", () => { const g = barrierGreeks("call", "down", "out", { ...c, B: 99.999 }); near(g.delta, 1.146941773, 1e-6); near(g.gamma, -0.01146891579, 2e-3); });
+  it("敲入、敲出的希腊字母加起来等于香草", () => { const a = barrierGreeks("call", "down", "out", { ...c, B: 95 }), b = barrierGreeks("call", "down", "in", { ...c, B: 95 }), v = gk("call", c); near(a.delta + b.delta, v.deltaSpot, 1e-6); near(a.vegaPct + b.vegaPct, v.vegaPct, 1e-6); });
+});

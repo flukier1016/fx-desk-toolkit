@@ -91,7 +91,7 @@ export function calibrateSabr({ F, T, Katm, sigAtm, Kp, sigP, Kc, sigC }: CalibI
       for (let k = 0; k < 12; k++, mu *= 10) { // 阻尼不够就加大,直到误差真的下降
         const b00 = a00 * (1 + mu) + 1e-300, b11 = a11 * (1 + mu) + 1e-300, det = b00 * b11 - a01 * a01;
         const s0 = (-g0 * b11 + g1 * a01) / det, s1 = (-g1 * b00 + g0 * a01) / det;
-        const nx: V2 = [Math.max(-4, Math.min(4, x[0] + s0)), Math.max(-9, Math.min(4, x[1] + s1))];
+        const nx: V2 = [Math.max(-4, Math.min(4, x[0] + s0)), Math.max(-12, Math.min(4, x[1] + s1))]; // ν 的下限要够小,否则 5 年的平坦微笑也会差出 1e-9
         const nr = resid(nx), ne = sse(nr);
         if (ne < e) { x = nx; r = nr; e = ne; mu = Math.max(mu / 30, 1e-12); moved = true; break; }
       }

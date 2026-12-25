@@ -18,17 +18,30 @@ export interface SmileModel {
 
 type Marks = { m: SmileInputs; conv: DeltaConv; atm: AtmConv; wings: boolean };
 /** bf25 已是微笑口径(两翼均值减 ATM)时,直接按三个锚点校准 */
-function calibrate({ m, conv, atm, wings }: Marks, bf25: number): SmileModel | null {
+/** 三个锚点(25Δ 看跌、ATM、25Δ 看涨);行权价解不出来或顺序不对时为 null */
+function anchors({ m, conv, atm, wings }: Marks, bf25: number) {
   const rows = smileStrikes(
     { atm: m.sigma, rr25: m.rr25, bf25, ...(wings ? { rr10: m.rr10, bf10: m.bf10 } : {}) }, m.S, m.rd, m.rf, m.T, conv, atm,
   );
   const at = (label: string) => rows.find((r) => r.label === label)!;
-  const p = at("25ΔP"), a = at("ATM"), c = at("25ΔC"), F = fwd(m.S, m.rd, m.rf, m.T);
-  if (![p, a, c].every((r) => r.sigma > 0 && Number.isFinite(r.strike)) || !(p.strike < a.strike && a.strike < c.strike)) return null;
+  const p = at("25ΔP"), a = at("ATM"), c = at("25ΔC");
+  return [p, a, c].every((r) => r.sigma > 0 && Number.isFinite(r.strike)) && p.strike < a.strike && a.strike < c.strike ? { rows, p, a, c } : null;
+}
+
+function calibrate(k: Marks, bf25: number): SmileModel | null {
+  const r = anchors(k, bf25), F = fwd(k.m.S, k.m.rd, k.m.rf, k.m.T);
+  if (!r) return null;
   const { params, rmse, exact } = calibrateSabr({
-    F, T: m.T, Katm: a.strike, sigAtm: a.sigma, Kp: p.strike, sigP: p.sigma, Kc: c.strike, sigC: c.sigma,
+    F, T: k.m.T, Katm: r.a.strike, sigAtm: r.a.sigma, Kp: r.p.strike, sigP: r.p.sigma, Kc: r.c.strike, sigC: r.c.sigma,
   });
-  return { F, rows, sabr: params, rmse, exact, bf25, vol: (K) => sabrVol(F, K, m.T, params) };
+  return { F, rows: r.rows, sabr: params, rmse, exact, bf25, vol: (K) => sabrVol(F, K, k.m.T, params) };
+}
+
+/** 过三个锚点、以 ln K 为自变量的抛物线 */
+function parabola({ p, a, c }: { p: SmileStrikeRow; a: SmileStrikeRow; c: SmileStrikeRow }) {
+  const [xp, xa, xc] = [p, a, c].map((r) => Math.log(r.strike));
+  const l = (p.sigma - a.sigma) / (xp - xa), r = (c.sigma - a.sigma) / (xc - xa), q = (r - l) / (xc - xp);
+  return (K: number) => { const x = Math.log(K); return a.sigma + (x - xa) * (l + q * (x - xp)); };
 }
 
 /** 市场宽跨 → 微笑口径的 BF。离岸报的 BF 对应一笔宽跨:两条腿同用 σ = ATM + BF 定价,25Δ 行权价也按这个 σ 反解。
@@ -40,17 +53,30 @@ function fromMarketStrangle(k: Marks): SmileModel | null {
   const at = (cp: CP, v: number): GKInputs => ({ S, rd, rf, T, sigma: v, K: strikeFromDelta(cp, 0.25, S, rd, rf, ms, T, k.conv) });
   const c = at("call", ms), p = at("put", ms);
   const target = gkPrice("call", c) + gkPrice("put", p), slope = gk("call", c).vega + gk("put", p).vega;
-  let x = bf25, fx = NaN, x0 = NaN, f0 = NaN, best: SmileModel | null = null;
-  for (let i = 0; i < 25; i++) {
-    const model = calibrate(k, x);
-    if (!model) return best && { ...best, exact: false };
-    fx = gkPrice("call", { ...c, sigma: model.vol(c.K) }) + gkPrice("put", { ...p, sigma: model.vol(p.K) }) - target;
-    best = model;
-    if (Math.abs(fx) < 1e-11 * S) return model;
-    const step = Number.isFinite(f0) && fx !== f0 ? (fx * (x - x0)) / (fx - f0) : fx / slope; // 第一步用 vega 当斜率,之后割线
-    [x0, f0, x] = [x, fx, x - Math.max(-0.02, Math.min(0.02, step))];
+  /** 这条微笑给两个行权价定的价与目标差多少,折成波动率 */
+  const gap = (vol: (K: number) => number) => (gkPrice("call", { ...c, sigma: vol(c.K) }) + gkPrice("put", { ...p, sigma: vol(p.K) }) - target) / slope;
+  // 先用过三个锚点的抛物线求 BF:它总能精确穿过报价,报价接近全平或 SABR 拟合不了时也不会跑偏
+  let x = bf25;
+  for (let i = 0; i < 40; i++) {
+    const r = anchors(k, x);
+    if (!r) return null;
+    const g = gap(parabola(r));
+    if (!Number.isFinite(g)) return null;
+    x -= g;
+    if (Math.abs(g) < 1e-12) break;
   }
-  return best && { ...best, exact: false };
+  // 再换成 SABR 收尾。拟合不了就停在抛物线的结果上,由 exact = false 告诉使用者
+  let x0 = NaN, g0 = NaN;
+  for (let i = 0; i < 12; i++) {
+    const model = calibrate(k, x);
+    if (!model?.exact) return model;
+    const g = gap(model.vol);
+    if (Math.abs(g) < 5e-10) return model;
+    const secant = (g - g0) / (x - x0);
+    [x0, g0, x] = [x, g, x - g / (Math.abs(x - x0) > 1e-6 && secant > 0.25 ? secant : 1)];
+  }
+  const last = calibrate(k, x);
+  return last && { ...last, exact: last.exact && Math.abs(gap(last.vol)) < 2e-9 }; // SABR 拟合自己的残差可能就有这么大
 }
 
 /** 输入不全或某个锚点行权价不存在时返回 null。10Δ 的 BF 一律按微笑口径(它不参与校准,只用来对照外推) */

@@ -2,7 +2,7 @@
  *  预设(straddle/strangle/RR/butterfly/seagull)按 delta 或 DNS 出行权价。
  *  不变量:组合价格/希腊字母 = Σ qty_i × 单腿。
  */
-import { gk, strikeFromDelta, atmStrike, type CP, type GKResult } from "./gk";
+import { gk, strikeFromDelta, atmStrike, dnsKind, type CP, type DeltaConv, type GKResult } from "./gk";
 
 export interface Leg { cp: CP; K: number; qty: number; sigma: number; label?: string; }
 export interface Mkt { S: number; rd: number; rf: number; T: number; }
@@ -40,11 +40,11 @@ export function payoffCurve(legs: Leg[], m: Mkt, nPts = 121, width = 0.15): { S:
 
 export type PresetId = "straddle" | "strangle25" | "rr25" | "butterfly25" | "seagull";
 
-/** 预设策略:用统一 σ(教学口径)按 delta/DNS 出腿;实盘各腿应取各自 smile σ */
-export function preset(id: PresetId, m: Mkt, sigma: number): Leg[] {
-  const Kdns = atmStrike("dns", m.S, m.rd, m.rf, sigma, m.T);
-  const K25c = strikeFromDelta("call", 0.25, m.S, m.rd, m.rf, sigma, m.T, "spot");
-  const K25p = strikeFromDelta("put", 0.25, m.S, m.rd, m.rf, sigma, m.T, "spot");
+/** 预设策略:用统一 σ(教学口径)按该货币对的 delta 约定出腿;实盘各腿应取各自 smile σ */
+export function preset(id: PresetId, m: Mkt, sigma: number, conv: DeltaConv = "spot"): Leg[] {
+  const Kdns = atmStrike(dnsKind(conv), m.S, m.rd, m.rf, sigma, m.T);
+  const K25c = strikeFromDelta("call", 0.25, m.S, m.rd, m.rf, sigma, m.T, conv);
+  const K25p = strikeFromDelta("put", 0.25, m.S, m.rd, m.rf, sigma, m.T, conv);
   switch (id) {
     case "straddle":
       return [

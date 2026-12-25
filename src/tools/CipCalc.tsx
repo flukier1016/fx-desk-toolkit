@@ -21,8 +21,8 @@ export default function CipCalc() {
 
   const [mode, setMode] = useKept<"points" | "F">("cip.mode", "points");
   const [quoteStyle, setStyle] = useKept<"cont" | "mm">("cip.style", "mm");
-  const [mktPts, setMktPts] = usePairParam("cip.points", () => NaN);
-  const [mktF, setMktF] = usePairParam("cip.F", () => NaN);
+  const [mktPts, setMktPts] = usePairParam(`cip.points.${T}`, () => NaN); // 市场价只属于填它时的那个期限,换了期限就空着
+  const [mktF, setMktF] = usePairParam(`cip.F.${T}`, () => NaN);
   const [picked, pick] = useKept<Record<string, DayBasis>>("cip.basis", {}); // 天数基准跟着币种走,没改过就用该币种的惯例
   const basisOf = (ccy: string) => picked[ccy] ?? mmBasis(ccy), bd = basisOf(c.quote), bf = basisOf(c.base);
 
@@ -55,8 +55,8 @@ export default function CipCalc() {
       <Card title="由市场价反推">
         <Seg label="输入方式" value={mode} onChange={setMode} className="mb-3" options={[{ value: "points", label: "市场掉期点" }, { value: "F", label: "市场远期" }]} />
         {mode === "points"
-          ? <Field label="市场掉期点(留空 = 理论值)" value={mktPts} onChange={setMktPts} step="1" suffix="pips" placeholder={fmt(pts, 1)} />
-          : <Field label="市场远期(留空 = 理论值)" value={mktF} onChange={setMktF} step={String(10 ** -prec)} min={0} placeholder={fmt(F, prec + 1)} />}
+          ? <Field label={`${fmt(days, 0)} 天的市场掉期点(留空 = 理论值)`} value={mktPts} onChange={setMktPts} step="1" suffix="pips" placeholder={fmt(pts, 1)} />
+          : <Field label={`${fmt(days, 0)} 天的市场远期(留空 = 理论值)`} value={mktF} onChange={setMktF} step={String(10 ** -prec)} min={0} placeholder={fmt(F, prec + 1)} />}
         <Errors items={ok && given && !(Fm > 0) ? ["市场远期要为正"] : []} />
         <Seg label="利率口径" value={quoteStyle} onChange={setStyle} className="my-3" options={[{ value: "mm", label: "货币市场单利" }, { value: "cont", label: "连续复利" }]} />
         <Row k={`隐含 ${c.quote} 利率`} hint={`给定 ${c.base}${quoteStyle === "mm" ? ` · ${bd}` : ""}`} v={fmtPct(show(iRd, bd), 3)} tone="gold" />

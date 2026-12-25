@@ -7,9 +7,9 @@ import { fmt, fmtPct, fmtSigned } from "../lib/format";
 import { Btn, Card, Errors, Field, Note, Row, Seg, type Tone } from "../components/ui";
 import { LineChart } from "../components/chart";
 
-interface Form { S: number; F: number; usd: number; days: number; onshore: number; local: number; K: number; notional: number; side: "buy" | "sell"; fix: number }
-const start = (ccy: string): Form => { const { init } = NDF_CCYS.find((x) => x.ccy === ccy)!; return { ...init, days: 91, onshore: NaN, local: NaN, K: init.F, notional: 1_000_000, side: "buy", fix: init.S }; };
-const KEY = "fx-ndf-v1", NUMS = ["S", "F", "usd", "days", "onshore", "local", "K", "notional", "fix"] as const;
+interface Form { S: number; F: number; at: number; usd: number; days: number; onshore: number; onAt: number; local: number; K: number; notional: number; side: "buy" | "sell"; fix: number } // at、onAt:F 和境内远期是按多少天填的
+const start = (ccy: string): Form => { const { init } = NDF_CCYS.find((x) => x.ccy === ccy)!; return { ...init, at: 91, days: 91, onshore: NaN, onAt: NaN, local: NaN, K: init.F, notional: 1_000_000, side: "buy", fix: init.S }; };
+const KEY = "fx-ndf-v1", NUMS = ["S", "F", "at", "usd", "days", "onshore", "onAt", "local", "K", "notional", "fix"] as const;
 interface Saved { ccy: string; forms: Record<string, Form> }
 const parse = (r: unknown): Saved | null => isRecord(r) ? {
   ccy: oneOf(r.ccy, NDF_CCYS.map((x) => x.ccy)) ?? "CNY",
@@ -23,7 +23,10 @@ export default function NdfCalc() {
   const setCcy = (v: string) => setSt((s) => ({ ...s, ccy: v }));
   const def = NDF_CCYS.find((x) => x.ccy === ccy)!, f = forms[ccy] ?? start(ccy);
   const set = (patch: Partial<Form>) => setSt((s) => ({ ...s, forms: { ...s.forms, [ccy]: { ...f, ...patch } } }));
-  const { S, F, usd, days, onshore, K, notional, fix } = f, side = f.side === "buy" ? 1 : -1, step = String(10 ** -def.prec);
+  const { S, usd, days, K, notional, fix } = f, side = f.side === "buy" ? 1 : -1, step = String(10 ** -def.prec);
+  // 报价只属于填它时的那个期限。换了期限:NDF 沿用那条报价的收益率推一个,境内远期空着不比较
+  const at = Number.isFinite(f.at) ? f.at : days, mine = at === days, F = mine ? f.F : ndfFair(S, ndfYield(S, f.F, usd, at, def.basis), usd, days, def.basis);
+  const onshore = f.onAt === days || !Number.isFinite(f.onAt) ? f.onshore : NaN;
 
   const errs: string[] = [];
   if (!(S > 0 && F > 0)) errs.push("即期和 NDF 要填正数");
@@ -48,12 +51,13 @@ export default function NdfCalc() {
         <Seg label="币种" value={ccy} onChange={setCcy} className="mb-3" options={NDF_CCYS.map((x) => ({ value: x.ccy, label: `USD/${x.ccy} ${x.name}` }))} />
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
           <Field label={`即期(${ccy} / 1 USD)`} value={S} onChange={(v) => set({ S: v })} step={step} min={0} />
-          <Field label="NDF 报价" value={F} onChange={(v) => set({ F: v })} step={step} min={0} />
+          <Field label={`${days > 0 ? `${fmt(days, 0)} 天的 ` : ""}NDF 报价`} value={mine ? F : NaN} onChange={(v) => set({ F: v, at: days })} step={step} min={0} placeholder={mine ? "" : fmt(F, def.prec).replace(/,/g, "")} />
           <Field label="美元利率(ACT/360)" value={+(usd * 100).toFixed(6)} onChange={(v) => set({ usd: v / 100 })} step="0.05" suffix="%" />
           <Field label="天数" value={days} onChange={(v) => set({ days: v })} step="1" min={1} />
         </div>
         <div className="mt-2 flex flex-wrap gap-2">{TENORS.map((t) => <Btn key={t.label} onClick={() => set({ days: t.days })}>{t.label}</Btn>)}</div>
         <Errors items={errs} />
+        {ok && !mine && <Note>{fmt(days, 0)} 天的报价还没填,先按 {fmt(at, 0)} 天报价的收益率推算。</Note>}
         <Note>这页自己一套参数,不读顶部参数栏;初始数字是示例,不是行情。</Note>
       </Card>
 
@@ -63,7 +67,7 @@ export default function NdfCalc() {
         <Row k="点差年化" hint="(F/S − 1) × 365/天数" v={ok ? fmtPct(((F / S - 1) * 365) / days, 3) : "—"} />
         <Row k="利差" hint={`${ccy} 隐含 − 美元,同按 ${def.basis}`} v={ok ? fmtPct(yieldSpread(y, usd, def.basis), 3) : "—"} />
         <div className="mt-3 grid grid-cols-2 gap-3">
-          <Field label="境内远期(选填)" value={onshore} onChange={(v) => set({ onshore: v })} step={step} min={0} placeholder="留空不比较" />
+          <Field label="境内远期(选填)" value={onshore} onChange={(v) => set({ onshore: v, onAt: days })} step={step} min={0} placeholder="留空不比较" />
           <Field label={`境内 ${ccy} 利率(选填)`} value={+(f.local * 100).toFixed(6)} onChange={(v) => set({ local: v / 100 })} step="0.05" suffix="%" placeholder="留空不比较" />
         </div>
         <Row k="NDF − 境内" v={onshore > 0 && ok ? fmtSigned(F - onshore, def.prec) : "—"} tone={sign(F - onshore)} />

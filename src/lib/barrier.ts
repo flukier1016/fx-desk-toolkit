@@ -114,7 +114,7 @@ export function barrierGreeks(cp: CP, ud: UpDown, io: InOut, c: BarrierCtx, disc
   const h = Math.min(c.S * 1e-4, sd > 0 ? 0.02 * sd : Infinity, gap > 0 ? gap / 2 : Infinity), dv = Math.min(1e-4, c.sigma / 2);
   const p0 = f(c.S), up = f(c.S + h), dn = f(c.S - h);
   return {
-    price: p0, delta: (up - dn) / (2 * h), gamma: (up - 2 * p0 + dn) / (h * h),
+    price: p0, delta: (up - dn) / (2 * h), gamma: h < 2e-7 * c.S ? NaN : (up - 2 * p0 + dn) / (h * h), // 几乎贴在障碍上:二阶差分只剩舍入噪声,不给数
     vegaPct: ((f(c.S, c.sigma + dv) - f(c.S, c.sigma - dv)) / (2 * dv)) * 0.01,
   };
 }

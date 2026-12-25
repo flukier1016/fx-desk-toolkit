@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useMarket, usePairParam } from "../state/useMarket";
 import { isRecord, save } from "../state/store";
 import { BOOK_KEY, loadBook } from "../state/bookStore";
-import { pairConv, TENORS } from "../lib/conventions";
+import { pairConv, PAIRS, TENORS } from "../lib/conventions";
 import { marketErrors } from "../lib/marketState";
 import { addDays, parseIso, toIso, today } from "../lib/dates";
 import { bucketRisk, parseBook, totalRisk, valueBook, type Position, type Risk } from "../lib/book";
@@ -168,7 +168,7 @@ export default function PositionBook() {
                     <td className="pl-3">{p.expiry ?? "跟随 T"}{status === "live" && <span className="text-mute"> ({fmt(days, 0)}天)</span>}</td>
                     <td className="pl-3">{fmtPct(p.sigma, 2)}</td><td className="pl-3">{fmt(p.notional, 0)}</td>
                     {risk ? COLS.map((x) => <td key={x.k} className={`pl-3 ${tone(risk[x.k])}`}>{x.k === "pv" ? fmtSigned(risk.pv) : fmt(risk[x.k], 0)}</td>)
-                      : <td colSpan={COLS.length} className="pl-3 font-sans">{STATUS[status]}</td>}
+                      : <td colSpan={COLS.length} className="pl-3 font-sans">{status === "other-pair" && !PAIRS.some((x) => x.symbol === p.pair) ? "本工具没有这个货币对,不计入" : STATUS[status]}</td>}
                     <td className="max-w-40 truncate pl-4 text-left font-sans text-slate2" title={p.note}>{p.note}</td>
                     <td className="pl-2"><RemoveBtn label={`删除 ${p.side === "buy" ? "买" : "卖"} ${p.cp === "call" ? "Call" : "Put"} ${plain(p.K, pairConv(p.pair).spotPrecision)}`} onClick={() => setBook((b) => b.filter((x) => x.id !== p.id))} /></td>
                   </tr>

@@ -1,6 +1,6 @@
 /** 本地存档:读不懂的内容要留底,不能被随后的自动保存盖掉 */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { isRecord, load, loadText, save } from "./store";
+import { isRecord, load, loadText, num, numRows, save } from "./store";
 
 const mem = new Map<string, string>();
 beforeEach(() => { mem.clear(); vi.stubGlobal("localStorage", { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v) }); });
@@ -21,6 +21,9 @@ describe("本地存档", () => {
     save("k", { x: 7 }); // 页面随后会自动保存默认值
     expect(mem.get("k.bak")).toBe(raw); expect(bad).toHaveBeenCalledTimes(1);
   });
+  it("存的是 false 或 0 也算读懂了,不当成损坏", () => { mem.set("k", "false"); expect(load("k", (r) => (typeof r === "boolean" ? r : null), true)).toBe(false); expect(mem.has("k.bak")).toBe(false); });
+  it("字段校验:数组不是记录,无穷不是数", () => { expect([isRecord([]), isRecord(null), isRecord({})]).toEqual([false, false, true]); expect([num(Infinity), num(NaN), num("3"), num(0)]).toEqual([null, null, null, 0]); });
+  it("清空的格子存成 null,读回 NaN;不是记录的行丢掉", () => expect(numRows(JSON.parse(JSON.stringify({ a: { x: 1, y: NaN }, b: 3 })), ["x", "y"])).toEqual({ a: { x: 1, y: NaN } }));
   it("浏览器禁用存储时不抛异常", () => {
     const deny = () => { throw new Error("SecurityError"); };
     vi.stubGlobal("localStorage", { getItem: deny, setItem: deny });

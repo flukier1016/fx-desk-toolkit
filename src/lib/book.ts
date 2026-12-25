@@ -36,7 +36,7 @@ export function parseBook(raw: unknown, mkt: { pair: string; S: number }, now: n
     return [{
       id: p.id, side: p.side, cp: p.cp, K: p.K, sigma: p.sigma, notional: p.notional,
       ts: typeof p.ts === "number" ? p.ts : now,
-      pair: PAIRS.some((x) => x.symbol === p.pair) ? (p.pair as string) : guessPair(p.K, mkt),
+      pair: typeof p.pair === "string" && p.pair ? p.pair : guessPair(p.K, mkt), // 写了但本工具没收录的(如 USDCHF)原样留着,不改名
       expiry: typeof p.expiry === "string" && p.expiry ? (Number.isFinite(parseIso(p.expiry.slice(0, 10))) ? p.expiry.slice(0, 10) : p.expiry) : undefined,
       note: typeof p.note === "string" ? p.note : "",
     }];
@@ -79,10 +79,10 @@ export function valueBook(book: Position[], m: BookMarket, today: number, vol: "
 
 export const totalRisk = (rows: Valued[]): Risk => rows.reduce((a, r) => (r.risk ? addRisk(a, r.risk) : a), ZERO);
 
-/** 到期分桶的上界(天) */
+/** 到期分桶的上界(天):留出周末和假日顺延的余量,遇上日本黄金周 1M 有 36 天,1Y 最长 376 天,都要落在自己那一桶 */
 export const BUCKETS: { label: string; max: number }[] = [
-  { label: "1 周内", max: 7 }, { label: "1 个月", max: 31 }, { label: "3 个月", max: 92 },
-  { label: "6 个月", max: 184 }, { label: "1 年", max: 366 }, { label: "1 年以上", max: Infinity },
+  { label: "1W 以内", max: 12 }, { label: "1M", max: 40 }, { label: "3M", max: 100 },
+  { label: "6M", max: 195 }, { label: "1Y", max: 380 }, { label: "1Y 以上", max: Infinity },
 ];
 export function bucketRisk(rows: Valued[]): { label: string; n: number; risk: Risk }[] {
   return BUCKETS.map(({ label, max }, i) => {

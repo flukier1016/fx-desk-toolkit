@@ -1,7 +1,8 @@
 /** 交叉汇率:两组对美元的双边价合成第三组,和直接报价比较找三角套利;三个波动率之间的相关性 */
-import { useState } from "react";
-import { crossRate, crossVol, impliedCorr, triangular, type TwoWay } from "../lib/cross";
+import { useEffect, useState } from "react";
+import { crossFormula, crossRate, crossSigns, crossVol, impliedCorr, triangular, type TwoWay } from "../lib/cross";
 import { fmt, fmtPct, fmtSigned } from "../lib/format";
+import { isRecord, load, numRows, oneOf, save } from "../state/store";
 import { Card, Errors, Field, Note, Row, Seg, Select } from "../components/ui";
 
 /** 对美元的示例报价(不是行情):中间价、点差(pips)、ATM 波动率 % */
@@ -12,18 +13,27 @@ const LEGS: Record<string, [mid: number, spread: number, vol: number]> = {
 const CCYS = Object.keys(LEGS).map((p) => (p.endsWith("USD") ? p.slice(0, 3) : p.slice(3)));
 const legOf = (ccy: string) => Object.keys(LEGS).find((p) => p.includes(ccy))!;
 const pip = (quote: string) => (quote === "JPY" ? 0.01 : 0.0001);
-const digits = (pair: string) => (pair.endsWith("JPY") ? 3 : 5);
+/** 小数位:至少 5 位有效数字,JPY/CNY 这类 0.0464 的价位才分得出买卖价 */
+const digits = (quote: string, mid: number) => (quote === "JPY" && !(mid < 10) ? 3 : mid > 0 ? Math.max(5, 4 - Math.floor(Math.log10(mid))) : 5);
 interface Quote { bid: number; ask: number; vol: number }
+interface Saved { base: string; quote: string; quotes: Record<string, Quote>; direct: Record<string, { bid: number; ask: number }>; own: Record<string, { rho: number; vx: number }> }
+const KEY = "fx-cross-v1", EMPTY: Saved = { base: "EUR", quote: "CNH", quotes: {}, direct: {}, own: {} };
+const parse = (r: unknown): Saved | null => isRecord(r) ? {
+  base: oneOf(r.base, CCYS) ?? "EUR", quote: oneOf(r.quote, CCYS) ?? "CNH", quotes: numRows(r.quotes, ["bid", "ask", "vol"]), direct: numRows(r.direct, ["bid", "ask"]), own: numRows(r.own, ["rho", "vx"]),
+} : null;
 const start = (p: string): Quote => { const [mid, spread, vol] = LEGS[p], h = (spread / 2) * pip(p.slice(3)); return { bid: +(mid - h).toFixed(6), ask: +(mid + h).toFixed(6), vol }; };
 
 export default function CrossRates() {
-  const [base, setBase] = useState("EUR"), [quote, setQuote] = useState("CNH");
-  const [quotes, setQuotes] = useState<Record<string, Quote>>({});
+  const [boot] = useState(() => load(KEY, parse, EMPTY));
+  const [base, setBase] = useState(boot.base), [quote, setQuote] = useState(boot.quote);
+  const [quotes, setQuotes] = useState<Record<string, Quote>>(boot.quotes);
   const get = (p: string) => quotes[p] ?? start(p), put = (p: string, patch: Partial<Quote>) => setQuotes((q) => ({ ...q, [p]: { ...get(p), ...patch } }));
-  const pa = legOf(base), pb = legOf(quote), qa = get(pa), qb = get(pb), pair = base + quote, d = digits(pair), unit = pip(quote);
-  const [direct, setDirect] = useState<Record<string, { bid: number; ask: number }>>({});
+  const pa = legOf(base), pb = legOf(quote), qa = get(pa), qb = get(pb), pair = base + quote;
+  const [direct, setDirect] = useState<Record<string, { bid: number; ask: number }>>(boot.direct);
   const dq = direct[pair] ?? { bid: NaN, ask: NaN };
-  const [mode, setMode] = useState<"vol" | "corr">("vol"), [rho, setRho] = useState(0.3), [vx, setVx] = useState(NaN);
+  const [mode, setMode] = useState<"vol" | "corr">("vol"), [own, setOwn] = useState<Record<string, { rho: number; vx: number }>>(boot.own); // 相关系数和交叉盘 σ 各货币对分开记
+  const { rho, vx } = own[pair] ?? { rho: 0.3, vx: NaN }, setRho = (v: number) => setOwn((o) => ({ ...o, [pair]: { rho: v, vx } })), setVx = (v: number) => setOwn((o) => ({ ...o, [pair]: { rho, vx: v } }));
+  useEffect(() => save(KEY, { base, quote, quotes, direct, own }), [base, quote, quotes, direct, own]);
 
   const errs: string[] = [];
   if (base === quote) errs.push("左右两个货币不能相同");
@@ -34,9 +44,9 @@ export default function CrossRates() {
   const two = (p: string, q: Quote): TwoWay => ({ base: p.slice(0, 3), quote: p.slice(3), bid: q.bid, ask: q.ask });
   const x = errs.length ? null : crossRate(two(pa, qa), two(pb, qb), base, quote);
   const hasDirect = dq.bid > 0 && dq.ask > 0, arb = x && hasDirect && dq.bid <= dq.ask ? triangular(x, dq) : null;
-  const mid = x ? (x.bid + x.ask) / 2 : NaN;
+  const mid = x ? (x.bid + x.ask) / 2 : NaN, d = digits(quote, mid), unit = 10 ** (1 - d); // 1 pip = 倒数第二位
 
-  const signs = x?.signs ?? [1, 1], v1 = qa.vol / 100, v2 = qb.vol / 100, volOk = v1 > 0 && v2 > 0;
+  const signs = crossSigns(two(pa, qa), two(pb, qb), base, quote), v1 = qa.vol / 100, v2 = qb.vol / 100, volOk = v1 > 0 && v2 > 0;
   const outVol = volOk && Math.abs(rho) <= 1 ? crossVol(signs, v1, v2, rho) : NaN, outRho = volOk && vx > 0 ? impliedCorr(signs, v1, v2, vx / 100) : NaN;
   const [vLo, vHi] = [Math.abs(v1 - v2), v1 + v2];
 
@@ -64,7 +74,7 @@ export default function CrossRates() {
         <Row k="买价 / 卖价" v={x ? `${fmt(x.bid, d)} / ${fmt(x.ask, d)}` : "—"} tone="gold" />
         <Row k="点差" v={x ? `${fmt((x.ask - x.bid) / unit, 1)} pips` : "—"} />
         <Row k="点差占比" v={x ? `${fmt(((x.ask - x.bid) / mid) * 1e4, 2)} bp` : "—"} />
-        <Row k="算法" v={x ? (x.op === "×" ? `${pa} × ${pb}` : x.signs[0] > 0 ? `${pa} ÷ ${pb}` : `${pb} ÷ ${pa}`) : "—"} />
+        <Row k="算法" v={base === quote ? "—" : crossFormula(signs, pa, pb)} />
         <Row k={`客户买 100 万 ${base}`} hint="付出" v={x ? `${fmt(x.ask * 1e6, 0)} ${quote}` : "—"} />
         <Row k={`客户卖 100 万 ${base}`} hint="收到" v={x ? `${fmt(x.bid * 1e6, 0)} ${quote}` : "—"} />
         <Note>两条腿各付一次点差,所以合成价比直接成交的主流交叉盘宽。</Note>

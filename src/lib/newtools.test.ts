@@ -1,7 +1,7 @@
 /** NDF、交叉汇率、波动率期限结构、客户结构:手算例子 + 不变量 */
 import { describe, it, expect } from "vitest";
 import { NDF_CCYS, ndfFair, ndfSettle, ndfValue, ndfYield, yieldGap } from "./ndf";
-import { crossRate, crossVol, impliedCorr, triangular, type TwoWay } from "./cross";
+import { crossRate, crossVol, impliedCorr, triangular, type TwoWay, crossFormula } from "./cross";
 import { buildVolCurve, type VolNode } from "./volterm";
 import { buildStructure, type Dir, type Structure, type StructId, type StructMkt } from "./structures";
 import { addDays, isWeekend, parseIso } from "./dates";
@@ -37,11 +37,11 @@ describe("交叉汇率", () => {
   const eur = q("EURUSD", 1.08, 1.0802), gbp = q("GBPUSD", 1.27, 1.2703), jpy = q("USDJPY", 155, 155.02), cnh = q("USDCNH", 7.21, 7.2105);
   it("手算:×(EURJPY)、÷(CNHJPY、EURGBP)", () => {
     const a = crossRate(eur, jpy, "EUR", "JPY")!;
-    expect([a.bid, a.ask, a.op]).toEqual([1.08 * 155, expect.closeTo(1.0802 * 155.02, 10), "×"]);
+    expect([a.bid, a.ask, crossFormula(a.signs, "EURUSD", "USDJPY")]).toEqual([1.08 * 155, expect.closeTo(1.0802 * 155.02, 10), "EURUSD × USDJPY"]);
     const b = crossRate(cnh, jpy, "CNH", "JPY")!;
-    expect([b.bid, b.ask, b.op]).toEqual([expect.closeTo(155 / 7.2105, 12), expect.closeTo(155.02 / 7.21, 12), "÷"]);
+    expect([b.bid, b.ask, crossFormula(b.signs, "USDCNH", "USDJPY")]).toEqual([expect.closeTo(155 / 7.2105, 12), expect.closeTo(155.02 / 7.21, 12), "USDJPY ÷ USDCNH"]);
     const c = crossRate(eur, gbp, "EUR", "GBP")!;
-    expect([c.bid, c.ask, c.op]).toEqual([expect.closeTo(1.08 / 1.2703, 12), expect.closeTo(1.0802 / 1.27, 12), "÷"]);
+    expect([c.bid, c.ask, crossFormula(c.signs, "EURUSD", "GBPUSD")]).toEqual([expect.closeTo(1.08 / 1.2703, 12), expect.closeTo(1.0802 / 1.27, 12), "EURUSD ÷ GBPUSD"]);
   });
   it("倒过来报:买卖价互为倒数;买价永远低于卖价", () => {
     for (const [a, b, x, y] of [[eur, jpy, "EUR", "JPY"], [cnh, jpy, "CNH", "JPY"], [eur, gbp, "EUR", "GBP"]] as const) {

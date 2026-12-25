@@ -6,7 +6,13 @@ export interface TwoWay { base: string; quote: string; bid: number; ask: number;
 const sell = (q: TwoWay, from: string): number => (from === q.base ? q.bid : 1 / q.ask);
 const other = (q: TwoWay, ccy: string): string => (ccy === q.base ? q.quote : q.base);
 
-export interface Cross { base: string; quote: string; via: string; bid: number; ask: number; op: "×" | "÷"; signs: [1 | -1, 1 | -1]; }
+export interface Cross { base: string; quote: string; via: string; bid: number; ask: number; signs: [1 | -1, 1 | -1]; }
+
+/** 两条腿的方向:base 在 a 的左边、quote 在 b 的右边时为正。只看货币在哪一边,与报价填没填无关 */
+export const crossSigns = (a: { base: string }, b: { quote: string }, base: string, quote: string): [1 | -1, 1 | -1] => [a.base === base ? 1 : -1, b.quote === quote ? 1 : -1];
+/** 合成公式的文字写法 */
+export const crossFormula = ([s1, s2]: [number, number], a: string, b: string): string =>
+  s1 === s2 ? (s1 > 0 ? `${a} × ${b}` : `1 ÷ (${a} × ${b})`) : s1 > 0 ? `${a} ÷ ${b}` : `${b} ÷ ${a}`;
 
 /** a 含 base、b 含 quote,且两者共用中间货币;否则返回 null。
  *  signs:ln(cross) = s1·ln(a) + s2·ln(b),a、b 按各自的报价方向 */
@@ -14,8 +20,7 @@ export function crossRate(a: TwoWay, b: TwoWay, base: string, quote: string): Cr
   if (base === quote || ![a.base, a.quote].includes(base) || ![b.base, b.quote].includes(quote)) return null;
   const via = other(a, base);
   if (via !== other(b, quote) || via === base || via === quote) return null;
-  const s1 = a.base === base ? 1 : -1, s2 = b.quote === quote ? 1 : -1;
-  return { base, quote, via, bid: sell(a, base) * sell(b, via), ask: 1 / (sell(b, quote) * sell(a, via)), op: s1 === s2 ? "×" : "÷", signs: [s1, s2] };
+  return { base, quote, via, bid: sell(a, base) * sell(b, via), ask: 1 / (sell(b, quote) * sell(a, via)), signs: crossSigns(a, b, base, quote) };
 }
 
 /** 三角套利:每 1 单位 base 的利润(以 quote 计)。两个方向至多一个为正;都不为正表示没有机会 */

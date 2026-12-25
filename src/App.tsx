@@ -92,8 +92,8 @@ export default function App() {
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
       if (!e.altKey || e.ctrlKey || e.metaKey || (e.key !== "ArrowRight" && e.key !== "ArrowLeft")) return;
-      // 文本框里 Alt+方向键是按词移动光标,不抢
-      if (e.target instanceof HTMLTextAreaElement || (e.target instanceof HTMLInputElement && e.target.type === "text")) return;
+      // 输入框里 Alt+方向键是按词移动光标,不抢;勾选框没有光标,照常切换
+      if (e.target instanceof HTMLTextAreaElement || (e.target instanceof HTMLInputElement && !["checkbox", "radio"].includes(e.target.type))) return;
       e.preventDefault(); // Windows 浏览器里 Alt+← 是“后退”,不拦会离开页面
       const i = tools.findIndex((t) => t.id === cur), step = e.key === "ArrowRight" ? 1 : -1;
       setCur(tools[(i + step + tools.length) % tools.length].id);

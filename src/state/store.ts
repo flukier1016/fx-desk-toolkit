@@ -21,3 +21,6 @@ export function saveText(key: string, value: string): void { try { localStorage.
 export const isRecord = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
 export const num = (x: unknown): number | null => (typeof x === "number" && Number.isFinite(x) ? x : null);
 export const oneOf = <T extends string>(x: unknown, options: readonly T[]): T | null => options.find((o) => o === x) ?? null;
+/** 形如 { 键: { a: 数, b: 数 } } 的存档:字段不是数字(清空的格子存成 null)读成 NaN */
+export const numRows = <K extends string>(x: unknown, keys: readonly K[]): Record<string, Record<K, number>> => !isRecord(x) ? {} :
+  Object.fromEntries(Object.entries(x).flatMap(([k, v]) => (isRecord(v) ? [[k, Object.fromEntries(keys.map((f) => [f, num(v[f]) ?? NaN])) as Record<K, number>]] : [])));

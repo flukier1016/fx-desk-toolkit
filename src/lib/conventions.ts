@@ -60,9 +60,10 @@ export const CONV_LABEL: Record<DeltaConv, string> = {
 export const ATM_LABEL: Record<AtmConv, string> = { dns: "零 delta 跨式", atmf: "远期平值" };
 export const BF_LABEL: Record<BfConv, string> = { market: "市场宽跨", smile: "两翼均值 − ATM" };
 /** 该货币对在这个期限的默认 delta 约定。1 年以内(含)随表,更长的用远期 delta:
- *  即期 delta 的上限是 e^(−rf·T),期限越长离 100% 越远,不同货币对之间没法比 */
+ *  即期 delta 的上限是 e^(−rf·T),期限越长离 100% 越远,不同货币对之间没法比。
+ *  界线放在 1.05:标准 1Y 遇上周末和假日最长有 376 天,仍算 1 年 */
 export const defaultDelta = (c: PairConvention, T = 0): DeltaConv =>
-  T <= 1.01 ? c.delta : c.premiumAdjusted ? "pa-forward" : "forward";
+  T <= 1.05 ? c.delta : c.premiumAdjusted ? "pa-forward" : "forward";
 
 export function pairConv(symbol: string): PairConvention {
   return PAIRS.find((p) => p.symbol === symbol) ?? PAIRS[PAIRS.length - 1];
@@ -70,8 +71,8 @@ export function pairConv(symbol: string): PairConvention {
 
 /** 计息基准:天数 → 年化因子 */
 export type DayBasis = "ACT/365" | "ACT/360";
-/** 货币市场(隔夜指数、同业存款)的天数基准;表外币种按 ACT/360 */
-const ACT365 = new Set(["GBP", "AUD", "NZD", "CAD", "HKD", "SGD", "JPY", "KRW", "INR", "TWD", "FOR", "DOM"]);
+/** 货币市场(隔夜指数、同业存款)的天数基准;表外币种按 ACT/360。CNY 按回购和拆借取 ACT/365(Shibor 是 ACT/360) */
+const ACT365 = new Set(["CNY", "GBP", "AUD", "NZD", "CAD", "HKD", "SGD", "JPY", "KRW", "INR", "TWD", "FOR", "DOM"]);
 export const mmBasis = (ccy: string): DayBasis => (ACT365.has(ccy) ? "ACT/365" : "ACT/360");
 export function yearFrac(days: number, basis: DayBasis = "ACT/365"): number {
   return days / (basis === "ACT/365" ? 365 : 360);

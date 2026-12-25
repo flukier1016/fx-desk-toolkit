@@ -1,6 +1,7 @@
 /** NDF:由报价反推当地货币收益率、与境内远期比价差、旧头寸估值和定盘损益 */
-import { useMemo, useState } from "react";
-import { NDF_CCYS, ndfFair, ndfSettle, ndfValue, ndfYield, yieldGap } from "../lib/ndf";
+import { useEffect, useMemo, useState } from "react";
+import { NDF_CCYS, ndfFair, ndfSettle, ndfValue, ndfYield, yieldGap, yieldSpread } from "../lib/ndf";
+import { isRecord, load, numRows, oneOf, save } from "../state/store";
 import { TENORS } from "../lib/conventions";
 import { fmt, fmtPct, fmtSigned } from "../lib/format";
 import { Btn, Card, Errors, Field, Note, Row, Seg, type Tone } from "../components/ui";
@@ -8,13 +9,20 @@ import { LineChart } from "../components/chart";
 
 interface Form { S: number; F: number; usd: number; days: number; onshore: number; local: number; K: number; notional: number; side: "buy" | "sell"; fix: number }
 const start = (ccy: string): Form => { const { init } = NDF_CCYS.find((x) => x.ccy === ccy)!; return { ...init, days: 91, onshore: NaN, local: NaN, K: init.F, notional: 1_000_000, side: "buy", fix: init.S }; };
+const KEY = "fx-ndf-v1", NUMS = ["S", "F", "usd", "days", "onshore", "local", "K", "notional", "fix"] as const;
+interface Saved { ccy: string; forms: Record<string, Form> }
+const parse = (r: unknown): Saved | null => isRecord(r) ? {
+  ccy: oneOf(r.ccy, NDF_CCYS.map((x) => x.ccy)) ?? "CNY",
+  forms: Object.fromEntries(Object.entries(numRows(r.forms, NUMS)).map(([k, v]) => [k, { ...v, side: isRecord(r.forms) && isRecord(r.forms[k]) && r.forms[k].side === "sell" ? "sell" : "buy" }])),
+} : null;
 const sign = (x: number): Tone | undefined => (!Number.isFinite(x) || Math.abs(x) < 1e-12 ? undefined : x > 0 ? "pos" : "neg");
 
 export default function NdfCalc() {
-  const [ccy, setCcy] = useState("CNY");
-  const [forms, setForms] = useState<Record<string, Form>>({});
+  const [{ ccy, forms }, setSt] = useState<Saved>(() => load(KEY, parse, { ccy: "CNY", forms: {} }));
+  useEffect(() => save(KEY, { ccy, forms }), [ccy, forms]);
+  const setCcy = (v: string) => setSt((s) => ({ ...s, ccy: v }));
   const def = NDF_CCYS.find((x) => x.ccy === ccy)!, f = forms[ccy] ?? start(ccy);
-  const set = (patch: Partial<Form>) => setForms((s) => ({ ...s, [ccy]: { ...f, ...patch } }));
+  const set = (patch: Partial<Form>) => setSt((s) => ({ ...s, forms: { ...s.forms, [ccy]: { ...f, ...patch } } }));
   const { S, F, usd, days, onshore, K, notional, fix } = f, side = f.side === "buy" ? 1 : -1, step = String(10 ** -def.prec);
 
   const errs: string[] = [];
@@ -27,13 +35,13 @@ export default function NdfCalc() {
 
   const curve = useMemo((): [number, number][] => {
     if (!posOk) return [];
-    const w = Math.max(0.06, 1.4 * Math.abs(fix / K - 1) || 0);
-    return Array.from({ length: 81 }, (_, i) => { const x = K * (1 - w + (2 * w * i) / 80); return [x, ndfSettle(side, notional, K, x)]; });
+    const w = Math.max(0.06, 1.4 * Math.abs(Math.log(fix / K)) || 0); // 按比例取点,汇率不会画到零以下
+    return Array.from({ length: 81 }, (_, i) => { const x = K * Math.exp(-w + (2 * w * i) / 80); return [x, ndfSettle(side, notional, K, x)]; });
   }, [posOk, K, notional, side, fix]);
 
   return (
     <div className="grid gap-4 md:grid-cols-2">
-      <Card title="报价" className="md:col-span-2">
+      <Card title="报价" className="md:col-span-2" actions={<Btn disabled={!forms[ccy]} onClick={() => setSt((s) => { const { [ccy]: _, ...rest } = s.forms; return { ...s, forms: rest }; })}>恢复示例</Btn>}>
         <Seg label="币种" value={ccy} onChange={setCcy} className="mb-3" options={NDF_CCYS.map((x) => ({ value: x.ccy, label: `USD/${x.ccy} ${x.name}` }))} />
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
           <Field label={`即期(${ccy} / 1 USD)`} value={S} onChange={(v) => set({ S: v })} step={step} min={0} />
@@ -50,7 +58,7 @@ export default function NdfCalc() {
         <Row k={`${ccy} 隐含收益率`} hint={def.basis} v={fmtPct(y, 3)} tone="gold" />
         <Row k="点差 NDF − 即期" v={ok ? fmtSigned(F - S, def.prec) : "—"} />
         <Row k="点差年化" hint="(F/S − 1) × 365/天数" v={ok ? fmtPct(((F / S - 1) * 365) / days, 3) : "—"} />
-        <Row k="利差" hint={`${ccy} 隐含 − 美元`} v={ok ? fmtPct(y - usd, 3) : "—"} />
+        <Row k="利差" hint={`${ccy} 隐含 − 美元,同按 ${def.basis}`} v={ok ? fmtPct(yieldSpread(y, usd, def.basis), 3) : "—"} />
         <div className="mt-3 grid grid-cols-2 gap-3">
           <Field label="境内远期(选填)" value={onshore} onChange={(v) => set({ onshore: v })} step={step} min={0} placeholder="留空不比较" />
           <Field label={`境内 ${ccy} 利率(选填)`} value={+(f.local * 100).toFixed(6)} onChange={(v) => set({ local: v / 100 })} step="0.05" suffix="%" placeholder="留空不比较" />

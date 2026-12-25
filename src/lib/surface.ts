@@ -46,7 +46,7 @@ function parabola({ p, a, c }: { p: SmileStrikeRow; a: SmileStrikeRow; c: SmileS
 
 /** 市场宽跨 → 微笑口径的 BF。离岸报的 BF 对应一笔宽跨:两条腿同用 σ = ATM + BF 定价,25Δ 行权价也按这个 σ 反解。
  *  微笑给这同样两个行权价定价,总价要与它相等;满足这一点的“两翼均值减 ATM”才能拿去算两翼的 σ。
- *  RR 接近零时两者几乎相同,RR 大时差得多(Reiswich–Wystup 2010 的 USDJPY:报价 0.184%,微笑上是 0.419%) */
+ *  RR 接近零时两者几乎相同,RR 大时差得多(Reiswich–Wystup 2010 的 USDJPY:报价 0.184%,微笑上是 0.419%;那是抛物线的结果,这里用 SABR 得 0.468%) */
 function fromMarketStrangle(k: Marks): SmileModel | null {
   const { S, rd, rf, T, sigma, bf25 } = k.m, ms = sigma + bf25;
   if (!(ms > 0)) return null;

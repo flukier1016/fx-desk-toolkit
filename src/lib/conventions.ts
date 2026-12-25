@@ -71,7 +71,7 @@ export function pairConv(symbol: string): PairConvention {
 
 /** 计息基准:天数 → 年化因子 */
 export type DayBasis = "ACT/365" | "ACT/360";
-/** 货币市场(隔夜指数、同业存款)的天数基准;表外币种按 ACT/360。CNY 按回购和拆借取 ACT/365(Shibor 是 ACT/360) */
+/** 货币市场(隔夜指数、同业存款)的天数基准;表外币种按 ACT/360。CNY 跟回购定盘利率(FR007)取 ACT/365,Shibor 是 ACT/360 */
 const ACT365 = new Set(["CNY", "GBP", "AUD", "NZD", "CAD", "HKD", "SGD", "JPY", "KRW", "INR", "TWD", "FOR", "DOM"]);
 export const mmBasis = (ccy: string): DayBasis => (ACT365.has(ccy) ? "ACT/365" : "ACT/360");
 export function yearFrac(days: number, basis: DayBasis = "ACT/365"): number {

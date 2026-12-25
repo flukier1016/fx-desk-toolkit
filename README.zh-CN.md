@@ -14,7 +14,7 @@
 ![React 19](https://img.shields.io/badge/React-19-1E2761?style=flat-square)
 ![TypeScript](https://img.shields.io/badge/TypeScript-6-1E2761?style=flat-square)
 ![Tailwind 4](https://img.shields.io/badge/Tailwind-4-1E2761?style=flat-square)
-![tests](https://img.shields.io/badge/tests-321%20passed-0F766E?style=flat-square)
+![tests](https://img.shields.io/badge/tests-389%20passed-0F766E?style=flat-square)
 ![offline](https://img.shields.io/badge/%E6%95%B0%E6%8D%AE-%E4%B8%8D%E5%87%BA%E6%B5%8F%E8%A7%88%E5%99%A8-B7791F?style=flat-square)
 ![license](https://img.shields.io/badge/license-MIT-0F766E?style=flat-square)
 
@@ -64,7 +64,7 @@
 | 市场 | **微笑曲线** | ATM·RR·BF(市场宽跨或两翼均值)重建 σ(Δ) + **SABR 三点校准**(α/ρ/ν + 行权价空间曲线) |
 | 市场 | **期限结构** | 总方差插值，周末和事件日可加权；零散到期日 σ 与远期 σ |
 | 市场 | **掉期点·CIP** | 理论远期两口径;市场价反推隐含利率与交叉货币基差 |
-| 市场 | **起息日** | 按 10 个币种的假日表推算即期日、远期日、期权到期日；零散日期掉期点插值 |
+| 市场 | **起息日** | 按两边币种的假日表推算即期日、远期日、期权到期日；零散日期掉期点插值 |
 | 市场 | **NDF** | CNY、KRW、TWD、INR 的隐含收益率、境内外价差、结算额与估值 |
 | 市场 | **交叉汇率** | 两组美元双边价合成交叉盘，三角套利检查，波动率与相关性互算 |
 | 市场 | **外汇时钟** | 北京时间 session 带(各地夏令时自动换算) + 9:15 中间价等关键时点倒计时 |
@@ -79,7 +79,7 @@
 
 ## 正确性：不变量方法论
 
-- 引擎（L0 到 L2 层纯 TypeScript，零依赖、不碰 DOM）配 vitest 用例，目前共 363 个，其中包括 471 个公开文献里的印刷值：恒等式（平价关系、Δ_pa ≡ Δ_spot − V/S、敲入加敲出等于香草、数字期权 C + P = e^(−rd·T)、一触即付与不触碰互补、策略等于各腿之和）、
+- 引擎（L0 到 L2 层纯 TypeScript，零依赖、不碰 DOM）配 vitest 用例，目前共 389 个，其中包括 471 个公开文献里的印刷值：恒等式（平价关系、Δ_pa ≡ Δ_spot − V/S、敲入加敲出等于香草、数字期权 C + P = e^(−rd·T)、一触即付与不触碰互补、策略等于各腿之和）、
   极限（障碍远去趋于香草、BGK 修正收敛）、往返（delta 与行权价互算、CIP 反解）、交叉对拍（数值希腊字母、BS 经典值 10.4506）。
 - 右上角 **“✓ 引擎自检”**：同源的 26 项检查在你的浏览器里实时跑，全绿才说明这份文件算得对。
 - 方法论详见 [ARCHITECTURE.md §2](ARCHITECTURE.md)。
@@ -89,7 +89,7 @@
 ```bash
 npm install
 npm run dev      # 开发（Alt + ←/→ 切换工具；右上角切换深浅主题）
-npm test         # 363 个用例（不变量、公开文献印刷值、固定数值）
+npm test         # 389 个用例（不变量、公开文献印刷值、固定数值）
 npm run build    # → dist/index.html，单文件自包含
 ```
 

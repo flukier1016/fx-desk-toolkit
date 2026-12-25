@@ -1,7 +1,7 @@
 /** 波动率期限结构:总方差插值,可给周末和事件日加权;读零散到期日的 σ 与任意两日之间的远期 σ */
 import { useMemo } from "react";
 import { addDays, diffDays, isWeekend, parseIso, toIso, today, weekday } from "../lib/dates";
-import { optionDates, pairCal } from "../lib/calendar";
+import { nextGood, optionDates, pairCal } from "../lib/calendar";
 import { buildVolCurve } from "../lib/volterm";
 import { useKept, useMarket } from "../state/useMarket";
 import { useStored } from "../state/useStored";
@@ -41,7 +41,7 @@ export default function VolTerm() {
   if (unset.length) errs.push(`事件 ${unset.join("、")} 的日期或权重没有填好,现在没有计入`);
   if (curve?.broken.length) errs.push(`${curve.broken.map((n) => n.label).join("、")} 的总方差低于前一个期限,远期波动率不存在:检查是不是填错`);
 
-  const from = fromIso === null ? asof : parseIso(fromIso), to = toIsoStr === null ? workday(addDays(asof, 45)) : parseIso(toIsoStr);
+  const from = fromIso === null ? asof : parseIso(fromIso), to = toIsoStr !== null ? parseIso(toIsoStr) : Number.isFinite(asof) ? nextGood(addDays(asof, 44), cal) : NaN;
   const spotVol = curve && to > asof ? curve.vol(to) : NaN, fwd = curve && from >= asof && to > from ? curve.fwdVol(from, to) : NaN;
   const dayMove = (d: number) => (curve && d > asof ? Math.sqrt(Math.max(0, curve.variance(d) - curve.variance(addDays(d, -1)))) : NaN);
 

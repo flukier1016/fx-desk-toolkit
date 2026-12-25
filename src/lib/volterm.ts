@@ -1,7 +1,7 @@
 /** L2 · 波动率期限结构:在总方差上插值(两个节点之间远期方差率不变),可给周末和事件日不同的权重。
  *  直接在波动率上线性插值会造出不存在的远期波动率,节点附近尤其明显。
  */
-import { addDays, diffDays, isWeekend } from "./dates";
+import { diffDays, isWeekend, weekendDays } from "./dates";
 
 export interface VolNode { label: string; day: number; vol: number; } // day = 到期日
 export interface VolCurve {
@@ -22,8 +22,12 @@ export function buildVolCurve(today: number, nodes: VolNode[], weekend = 1, even
   if (!Number.isFinite(today) || ns.length === 0 || weekend < 0 || [...events.values()].some((w) => !(w >= 0))) return null;
   if (ns.some((n, i) => !(n.vol > 0) || !Number.isFinite(n.day) || n.day <= (i ? ns[i - 1].day : today))) return null;
 
-  const weight = (day: number) => events.get(day) ?? (isWeekend(day) ? weekend : 1);
-  const span = (from: number, to: number) => { let s = 0; for (let d = addDays(from, 1); d <= to; d = addDays(d, 1)) s += weight(d); return s; };
+  /** from 之后到 to 为止的权重合计 */
+  const span = (from: number, to: number) => {
+    const off = weekendDays(from, to); let s = diffDays(from, to) - off + weekend * off;
+    for (const [day, w] of events) if (day > from && day <= to) s += w - (isWeekend(day) ? weekend : 1);
+    return s;
+  };
   const pts = [{ day: today, W: 0 }, ...ns.map((n) => ({ day: n.day, W: (n.vol * n.vol * diffDays(today, n.day)) / 365 }))];
 
   // 该日落在哪两个节点之间、占这一段方差的几成

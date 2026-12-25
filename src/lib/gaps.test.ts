@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { inCoverage, FWD_TENORS, optionDates, pairCal, spotDate, tenorDate } from "./calendar";
-import { addDays, diffDays, isWeekend, parseIso, toIso } from "./dates";
+import { addDays, diffDays, isWeekend, parseIso, toIso, weekendDays } from "./dates";
 import { defaultDelta, mmBasis, pairConv } from "./conventions";
 import { NDF_CCYS, yieldSpread } from "./ndf";
 import { crossFormula, crossRate, triangular } from "./cross";
@@ -24,6 +24,11 @@ describe("日历", () => {
   it("月末对月末:即期是 2 月最后营业日 26 日,1M 是 3 月 31 日,不是 26 日之后的 30 日", () => {
     const at = (t: string) => toIso(tenorDate(parseIso("2027-02-26"), FWD_TENORS.find((x) => x.label === t)!, cal("EURUSD")));
     expect([at("1M"), at("2M"), at("1Y")]).toEqual(["2027-03-31", "2027-04-30", "2028-02-29"]);
+    expect(toIso(tenorDate(parseIso("2027-06-30"), FWD_TENORS.find((x) => x.label === "1M")!, cal("EURUSD")))).toBe("2027-07-30"); // 7 月 31 日是周六,退一天到周五
+  });
+  it("两天之间有几个周六周日:和逐日数的一样", () => {
+    const t0 = parseIso("1968-12-25"); let seed = 7; const rnd = (n: number) => (seed = (seed * 16807) % 2147483647) % n;
+    for (let k = 0; k < 400; k++) { const from = addDays(t0, rnd(30000)), n = rnd(40); let s = 0; for (let i = 1; i <= n; i++) if (isWeekend(addDays(from, i))) s++; expect(weekendDays(from, addDays(from, n)), `${toIso(from)} + ${n}`).toBe(s); }
   });
   it.each([
     ["GBPUSD", "2026-12-23", "2026-12-29", "12 月 28 日英国补假"], ["USDCNY", "2027-09-13", "2027-09-16", "15 日中秋"], ["USDCHF", "2027-05-13", "2027-05-18", "17 日圣灵降临节"],
@@ -45,6 +50,16 @@ describe("天数基准、套利、期限结构", () => {
   const t0 = parseIso("2026-12-25"), day = (n: number) => addDays(t0, n), node = (n: number, vol: number) => ({ label: `${n}`, day: day(n), vol });
   it("事件日落在周末,用事件的权重:周末 0、26 日权重 2,占 7 份里的 2 份", () => near(buildVolCurve(t0, [node(7, 0.1)], 0, new Map([[day(1), 2]]))!.variance(day(1)) * 365, 0.02, 1e-14));
   it("两个节点只隔一个周末而周末权重为 0:按日历日分摊", () => near(buildVolCurve(t0, [node(7, 0.1), node(9, 0.11)], 0)!.vol(day(8)), Math.sqrt((0.07 + 0.1089) / 2 / 8), 1e-14));
+  it("两个节点只隔一个周末,周末权重为 0:方差全算在周一,周六周日不动", () => {
+    const c = buildVolCurve(t0, [node(7, 0.1), node(10, 0.11)], 0)!; for (const n of [8, 9]) near(c.variance(day(n)) * 365, 0.07, 1e-14, `第 ${n} 天`); near(c.variance(day(10)) * 365, 0.121, 1e-14);
+  });
+  it("事件日、周末、平日的权重逐日加起来就是这一段的合计", () => {
+    const evs = new Map([[day(1), 2], [day(33), 0], [day(40), 5], [day(91), 3], [day(200), 9]]), w = (n: number) => evs.get(day(n)) ?? (isWeekend(day(n)) ? 0.3 : 1), c = buildVolCurve(t0, [node(30, 0.05), node(91, 0.06)], 0.3, evs)!;
+    const sum = (a: number, b: number) => { let s = 0; for (let n = a + 1; n <= b; n++) s += w(n); return s; }, W = [0.05 ** 2 * 30, 0.06 ** 2 * 91];
+    for (const n of [1, 2, 3, 29, 30]) near(c.variance(day(n)) * 365, (W[0] * sum(0, n)) / sum(0, 30), 1e-14, `第 ${n} 天`);
+    for (const n of [31, 33, 40, 90, 91, 92, 200, 400]) near(c.variance(day(n)) * 365, W[0] + ((W[1] - W[0]) * sum(30, n)) / sum(30, 91), 1e-13, `第 ${n} 天`);
+  });
+  it("期限误填成 100 万年也立刻算得出:不逐日数", () => { for (let i = 0; i < 20; i++) near(buildVolCurve(t0, [node(91, 0.06)], 0.3)!.vol(day(365e6 + i)), 0.06, 1e-7); });
   it("负的权重不接受", () => { expect(buildVolCurve(t0, [node(7, 0.1)], -0.5)).toBeNull(); expect(buildVolCurve(t0, [node(7, 0.1)], 1, new Map([[day(1), -1]]))).toBeNull(); });
   it("总方差持平不算日历套利,少一点才算", () => { expect(buildVolCurve(t0, [node(1, 0.2), node(4, 0.1)])!.broken).toEqual([]); expect(buildVolCurve(t0, [node(1, 0.2), node(4, 0.0999)])!.broken.map((n) => n.label)).toEqual(["4"]); });
 });

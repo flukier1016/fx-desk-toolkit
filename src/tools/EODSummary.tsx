@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { Btn, Card, CopyBtn, DateField, Note } from "../components/ui";
 import { useMarket } from "../state/useMarket";
+import { useOtherTab } from "../state/useStored";
 import { isRecord, load, save } from "../state/store";
 import { pairConv } from "../lib/conventions";
 import { parseIso, toIso, today } from "../lib/dates";
@@ -28,7 +29,8 @@ const parse = (r: unknown): Draft | null => {
 
 export default function EODSummary() {
   const { mkt } = useMarket();
-  const [draft, setDraft] = useState<Draft>(() => load(KEY, parse, empty()));
+  const read = () => load(KEY, parse, empty()), [draft, setDraft] = useState<Draft>(read);
+  useOtherTab(KEY, () => setDraft(read()));
   const update = (d: Draft) => { setDraft(d); save(KEY, d); };
 
   const filled = SECTIONS.filter((s) => draft[s.k].trim());

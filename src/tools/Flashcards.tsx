@@ -1,8 +1,9 @@
 /** 考前速练卡:翻面、标记记住、只练没记住的。← → 切换,空格翻面 */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Btn, Card, Check, Note } from "../components/ui";
-import { load, save } from "../state/store";
+import { load } from "../state/store";
 import { useKept } from "../state/useMarket";
+import { useStored } from "../state/useStored";
 
 type FlashCard = { tag: string; q: string; a: string };
 
@@ -196,13 +197,12 @@ function shuffled<T>(xs: T[]): T[] {
 }
 
 export default function Flashcards() {
-  const [known, setKnown] = useState<string[]>(() => load(KEY, parse, [])); // 按题面记,改题序不会错位
+  const [known, setKnown] = useStored<string[]>(KEY, () => load(KEY, parse, [])); // 按题面记,改题序不会错位
   const [onlyNew, setOnlyNew] = useKept("quiz.onlyNew", false);
   const [order, setOrder] = useKept("quiz.order", DECK);
   const [idx, setIdx] = useKept("quiz.idx", 0);
   const [flipped, setFlipped] = useState(false);
   const cardRef = useRef<HTMLButtonElement>(null);
-  useEffect(() => save(KEY, known), [known]);
 
   const cards = onlyNew ? order.filter((c) => !known.includes(c.q)) : order;
   const at = Math.min(idx, Math.max(cards.length - 1, 0)), card = cards[at] as FlashCard | undefined;

@@ -6,9 +6,10 @@ import { buildVolCurve } from "../lib/volterm";
 import { lines, pillarLadder, spotLadder, type SpotRow } from "../lib/ladders";
 import { valueBook, type Position } from "../lib/book";
 import { useMarket } from "../state/useMarket";
-import { loadBook } from "../state/bookStore";
+import { BOOK_KEY, loadBook } from "../state/bookStore";
 import { isRecord, load, num, oneOf, save } from "../state/store";
-import { eventMap, loadVolTerm, pillars, quoted, validEvents, workday } from "../state/volterm";
+import { useOtherTab } from "../state/useStored";
+import { eventMap, KEY as TERM_KEY, loadVolTerm, pillars, quoted, validEvents, workday } from "../state/volterm";
 import { pairConv } from "../lib/conventions";
 import { marketErrors, PRICING } from "../lib/marketState";
 import { fmt, fmtPct, fmtSigned, plain, toTsv } from "../lib/format";
@@ -39,7 +40,8 @@ export default function RiskLadder() {
   const [s, setS] = useState<Saved>(() => load(KEY, parse, DEFAULTS));
   const set = (patch: Partial<Saved>) => setS((x) => ({ ...x, ...patch }));
   useEffect(() => save(KEY, s), [s]);
-  const [book] = useState(() => loadBook(mkt)), [term] = useState(loadVolTerm);
+  const [book, setBook] = useState(() => loadBook(mkt)), [term, setTerm] = useState(loadVolTerm);
+  useOtherTab(BOOK_KEY, () => setBook(loadBook(mkt))); useOtherTab(TERM_KEY, () => setTerm(loadVolTerm())); // 只读:另一个标签页记了头寸、改了报价,这边跟着变
 
   const errs = marketErrors(mkt, PRICING), hn = Math.min(10, Math.max(1, Math.floor(s.n / 2)));
   if (!(s.stepPct > 0 && s.n >= 3)) errs.push("档距要为正,档数至少 3");

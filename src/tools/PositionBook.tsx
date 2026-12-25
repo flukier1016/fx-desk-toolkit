@@ -1,7 +1,8 @@
 /** 头寸簿:本地记账,按每笔自己的货币对和到期日实时重估,汇总敞口并按到期分桶 */
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useKept, useMarket, usePairParam } from "../state/useMarket";
-import { isRecord, save } from "../state/store";
+import { isRecord } from "../state/store";
+import { useStored } from "../state/useStored";
 import { BOOK_KEY, loadBook } from "../state/bookStore";
 import { TEN, workday } from "../state/volterm";
 import { pairConv } from "../lib/conventions";
@@ -32,8 +33,7 @@ export default function PositionBook() {
   const now = workday(today()), cal = useMemo(() => pairCal(c.base, c.quote), [c]); // 周末按下一个工作日估值,和风险阶梯同一天
 
   const [boot] = useState(() => { let bad = ""; const book = loadBook(mkt, (n) => { bad = n ? `有 ${n} 笔` : "整份都"; }); return { book, bad }; });
-  const [book, setBook] = useState(boot.book);
-  useEffect(() => save(BOOK_KEY, book), [book]);
+  const [book, setBook] = useStored(BOOK_KEY, () => loadBook(mkt), boot.book);
   const [vol, setVol] = useKept<"trade" | "market">("book.vol", "trade");
 
   const [side, setSide] = useKept<Position["side"]>("book.side", "buy");

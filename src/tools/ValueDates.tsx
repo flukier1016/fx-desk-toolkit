@@ -1,11 +1,12 @@
 /** 起息日与掉期点:即期日、标准期限日、期权到期日,以及零散日期的掉期点插值 */
-import { useEffect, useMemo, useState } from "react";
+import { useMemo } from "react";
 import { addDays, diffDays, isWeekend, parseIso, toIso, today, weekday } from "../lib/dates";
 import { FWD_TENORS, inCoverage, interpPoints, isGood, isHoliday, nextGood, optionDates, pairCal, spotDate, tenorDate, type PointNode } from "../lib/calendar";
 import { HOLIDAY_END, HOLIDAY_START } from "../lib/holidays";
 import { forwardRate, swapPoints } from "../lib/cip";
 import { useKept, useMarket } from "../state/useMarket";
-import { isRecord, load, num, save } from "../state/store";
+import { isRecord, load, num } from "../state/store";
+import { useStored } from "../state/useStored";
 import { workday } from "../state/volterm";
 import { pairConv } from "../lib/conventions";
 import { marketErrors } from "../lib/marketState";
@@ -27,8 +28,7 @@ export default function ValueDates() {
   const c = pairConv(mkt.pair), prec = c.spotPrecision, cal = useMemo(() => pairCal(c.base, c.quote), [c]);
 
   const [tradeIso, setTradeIso] = useKept("dates.trade", toIso(workday(today())));
-  const [edits, setEdits] = useState<Edits>(() => load(KEY, parse, {}));
-  useEffect(() => save(KEY, edits), [edits]);
+  const [edits, setEdits] = useStored<Edits>(KEY, () => load(KEY, parse, {}));
   const mine = edits[mkt.pair] ?? {};
   const trade = parseIso(tradeIso), errs = marketErrors(mkt, ["S", "rd", "rf"]);
   if (!Number.isFinite(trade)) errs.push("交易日没有填对");

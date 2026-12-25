@@ -1,10 +1,10 @@
 /** 波动率期限结构:总方差插值,可给周末和事件日加权;读零散到期日的 σ 与任意两日之间的远期 σ */
-import { useEffect, useMemo, useState } from "react";
+import { useMemo } from "react";
 import { addDays, diffDays, isWeekend, parseIso, toIso, today, weekday } from "../lib/dates";
 import { optionDates, pairCal } from "../lib/calendar";
 import { buildVolCurve } from "../lib/volterm";
 import { useKept, useMarket } from "../state/useMarket";
-import { save } from "../state/store";
+import { useStored } from "../state/useStored";
 import { eventMap, KEY, loadVolTerm, pillars, quoted, TEN, validEvents, workday, type Ev, type Saved } from "../state/volterm";
 import { pairConv } from "../lib/conventions";
 import { marketErrors } from "../lib/marketState";
@@ -17,8 +17,7 @@ const wd = (d: number) => "日一二三四五六"[weekday(d)];
 export default function VolTerm() {
   const { mkt, setMkt } = useMarket();
   const c = pairConv(mkt.pair), cal = useMemo(() => pairCal(c.base, c.quote), [c]);
-  const [st, setSt] = useState<Saved>(loadVolTerm);
-  useEffect(() => save(KEY, st), [st]);
+  const [st, setSt] = useStored<Saved>(KEY, loadVolTerm);
   const mine = st.vols[mkt.pair] ?? {};
 
   const [asofIso, setAsof] = useKept("volterm.asof", toIso(workday(today())));

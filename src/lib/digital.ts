@@ -8,7 +8,7 @@
  *          rd>0 时触碰即付 ≥ 到期付; DNT ≤ min(两侧 NT); 一侧障碍远去时 DNT→单边 NT。
  */
 import { Phi, expPhi } from "./norm";
-import { d12, type CP } from "./gk";
+import { d12, gk, type CP } from "./gk";
 
 export interface DigInputs { S: number; K: number; rd: number; rf: number; sigma: number; T: number; }
 
@@ -22,6 +22,16 @@ export function cashDigital(cp: CP, { S, K, rd, rf, sigma, T }: DigInputs): numb
 export function assetDigital(cp: CP, { S, K, rd, rf, sigma, T }: DigInputs): number {
   const [d1] = d12(S, K, rd, rf, sigma, T);
   return S * Math.exp(-rf * T) * (cp === "call" ? Phi(d1) : Phi(-d1));
+}
+
+/** 到期数字按微笑定价。数字看涨 = −∂C/∂K,C 在每个行权价上用各自的波动率,所以比“把 σ(K) 代进公式”少一项 vega·∂σ/∂K;
+ *  资产数字 = 看涨 + K·现金数字。传进来的波动率曲线要对 K 连续可导 */
+export function smileDigital(cp: CP, m: Omit<DigInputs, "sigma">, vol: (K: number) => number, ccy: PayCcy = "dom"): number {
+  const { S, K, rd, rf, T } = m, sigma = vol(K), q = { ...m, sigma }, h = K * Math.min(1e-3, 0.01 * sigma * Math.sqrt(T));
+  const slope = (8 * (vol(K + h) - vol(K - h)) - (vol(K + 2 * h) - vol(K - 2 * h))) / (12 * h);
+  const tilt = gk("call", q).vega * slope * (cp === "call" ? 1 : -1);
+  const [x, max] = ccy === "dom" ? [cashDigital(cp, q) - tilt, Math.exp(-rd * T)] : [assetDigital(cp, q) - K * tilt, S * Math.exp(-rf * T)];
+  return Math.min(Math.max(x, 0), max); // 微笑太陡时外推的翼上概率密度会变负,停在 0 和全额之间
 }
 
 /** 对数价格 x_t = νt + σW_t 在 [0,T] 内触及 a 的概率(连续监控)。

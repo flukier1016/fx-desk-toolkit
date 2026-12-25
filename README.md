@@ -21,7 +21,7 @@ FX Desk Toolkit collects 19 pricing, market, risk and study tools in a self-cont
 | --- | --- | --- |
 | Pricing | Garman–Kohlhagen pricer | Vanilla option value, Greeks including vanna and volga, and implied volatility. |
 | Pricing | Delta / strike | Convert between strike and four FX delta conventions; includes ATMF and delta-neutral shortcuts. |
-| Pricing | Digital and touch | Cash and asset digitals, one-touch and no-touch calculations. |
+| Pricing | Digital and touch | Cash and asset digitals priced on the smile (skew included), one-touch and no-touch calculations. |
 | Pricing | Barrier options | Eight knock-in and knock-out formulas, numerical Greeks, BGK adjustment and in/out parity check. |
 | Pricing | Strategies | Five multi-leg presets, aggregate Greeks and expiry PnL, with SABR smile volatility by leg. |
 | Pricing | Client structures | Zero-cost range forward, participating forward, seagull and knock-out forward; solves the free strike or participation and shows the effective rate at expiry. |
@@ -66,7 +66,7 @@ Open `dist/index.html` directly or copy that file to another machine. The applic
 
 ## Validation and limitations
 
-The TypeScript pricing engine has Vitest checks for parity identities, limiting cases, delta/strike and CIP round trips, numerical Greeks and reference values. The suite has 330 tests, including 409 values printed in published papers and textbooks. The in-app engine check runs 24 of these checks in the browser. These tests help catch implementation errors; passing them does not prove every input, market convention or model assumption is correct.
+The TypeScript pricing engine has Vitest checks for parity identities, limiting cases, delta/strike and CIP round trips, numerical Greeks and reference values. The suite has 339 tests, including 409 values printed in published papers and textbooks. The in-app engine check runs 24 of these checks in the browser. These tests help catch implementation errors; passing them does not prove every input, market convention or model assumption is correct.
 
 The project is for education and independent checks, not investment advice or a substitute for a trading system. Model and convention limitations, including constant volatility, payout conventions and a holiday table that ends on December 31, 2027, are documented in [ARCHITECTURE.md](ARCHITECTURE.md) (Chinese).
 

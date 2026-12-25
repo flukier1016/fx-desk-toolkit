@@ -183,6 +183,12 @@ export function Note({ children }: { children: ReactNode }) {
   return <p className="mt-3 text-xs leading-relaxed text-slate2">{children}</p>;
 }
 
+/** 微笑推不出来、或只是近似时的提示;正常时不显示 */
+export function SmileNote({ smile }: { smile: { exact: boolean } | null }) {
+  if (smile?.exact) return null;
+  return <Note><b className="text-crimson">{smile ? "微笑页的 RR/BF 超出 SABR 能表达的形状,这里的价格只是近似。" : "微笑页的 RR/BF 推不出正常的微笑,这里只用 ATM 波动率。"}</b></Note>;
+}
+
 export function Errors({ items }: { items: string[] }) {
   if (items.length === 0) return null;
   return (

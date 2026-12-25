@@ -9,6 +9,7 @@
   障碍        带吸收边界的转移密度对赔付积分
   离散监控    逐个观察日向后做 Gauss-Legendre 积分
   SABR        Hagan (2002) 式 (2.17a) 按 40 位精度直算
+  微笑数字    看涨价格(每个行权价用各自的 SABR 波动率)对行权价求导
 
 用法:pip install mpmath numpy && python3 scripts/reference/generate.py
 输出:src/lib/reference.fixture.json(只在公式口径改变时重新生成)
@@ -163,6 +164,15 @@ def hagan(F, K, T, alpha, beta, rho, nu):
     return lead * ratio * (1 + corr * T)
 
 
+def smile_digital(S, rd, rf, T, alpha, rho, nu, K):
+    """微笑上的到期数字,定义就是 −∂C/∂K;付外币的由 看涨 = 资产数字 − K·现金数字 得到"""
+    S, rd, rf, T, K = map(mpf, (S, rd, rf, T, K))
+    call = lambda k: vanilla("call", S, k, rd, rf, hagan(S * exp((rd - rf) * T), k, T, alpha, 1, rho, nu), T)  # noqa: E731
+    cash = -diff(call, K)
+    asset, dd, df = call(K) + K * cash, exp(-rd * T), S * exp(-rf * T)
+    return dict(callDom=cash, callFor=asset, putDom=dd - cash, putFor=df - asset)
+
+
 # ── 参数组(覆盖低波动、负利率、深度实/虚值、一天、十年)────────────────────
 MKT = {
     "USDCNY 3M": dict(S=7.2, K=7.25, rd=0.019, rf=0.043, sigma=0.055, T=0.25),
@@ -180,7 +190,7 @@ MKT = {
 
 def main():
     pick = lambda m, *k: [m[x] for x in k]  # noqa: E731
-    out = dict(vanilla=[], digital=[], touch=[], dnt=[], barrier=[], discrete=[], strike=[], sabr=[])
+    out = dict(vanilla=[], digital=[], touch=[], dnt=[], barrier=[], discrete=[], strike=[], sabr=[], smileDigital=[])
     for name, m in MKT.items():
         for cp in ("call", "put"):
             out["vanilla"].append(dict(name=name, cp=cp, mkt=m, ref=vanilla_row(cp, m)))
@@ -215,6 +225,18 @@ def main():
                  (7.157, 7.4, 0.25, 0.055, 1, 0.24, 1.6), (150, 120, 2, 0.11, 1, -0.6, 0.6), (1.1, 1.1000001, 0.5, 0.08, 1, 0.1, 0.9),
                  (0.03, 0.025, 5, 0.03, 0.5, -0.3, 0.4), (0.03, 0.045, 5, 0.008, 0, 0.2, 0.35), (100, 60, 3, 0.25, 1, 0.9, 0.8)]:
         out["sabr"].append(dict(zip(("F", "K", "T", "alpha", "beta", "rho", "nu"), args), vol=hagan(*args)))
+
+    for name, a in {  # S, rd, rf, T, alpha, rho, nu
+        "USDCNH 3M, calls over": (7.2, 0.019, 0.043, 0.25, 0.0545, 0.35, 1.5),
+        "USDJPY 1Y, puts over": (155, 0.005, 0.045, 1, 0.095, -0.4, 0.8),
+        "EURUSD 1W": (1.08, 0.045, 0.025, 7 / 365, 0.07, 0.05, 3.0),
+        "USDHKD 2Y low vol": (7.78, 0.030, 0.045, 2, 0.011, -0.2, 0.9),
+        "negative rates": (0.95, -0.0075, -0.005, 0.5, 0.06, -0.15, 1.1),
+    }.items():
+        S, rd, rf, T, alpha, rho, nu = a
+        for z in (-2, -0.7, 0, 0.6, 1.8):
+            K = float("%.6g" % (S * math.exp((rd - rf) * T + z * alpha * math.sqrt(T))))
+            out["smileDigital"].append(dict(name=name, S=S, rd=rd, rf=rf, T=T, alpha=alpha, rho=rho, nu=nu, K=K, ref=smile_digital(*a, K)))
 
     clean = lambda x: ({k: clean(v) for k, v in x.items()} if isinstance(x, dict)  # noqa: E731
                        else [clean(v) for v in x] if isinstance(x, list) else x if isinstance(x, (str, int)) else float(x))

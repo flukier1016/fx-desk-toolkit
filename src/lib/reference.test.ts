@@ -3,8 +3,8 @@
  */
 import { describe, it, expect } from "vitest";
 import fx from "./reference.fixture.json";
-import { gk, vanna, volga, impliedVol, strikeFromDelta, type CP, type DeltaConv, type GKInputs } from "./gk";
-import { cashDigital, assetDigital, oneTouch, noTouch, doubleNoTouch } from "./digital";
+import { fwd, gk, vanna, volga, impliedVol, strikeFromDelta, type CP, type DeltaConv, type GKInputs } from "./gk";
+import { cashDigital, assetDigital, smileDigital, oneTouch, noTouch, doubleNoTouch } from "./digital";
 import { knockIn, knockOut, barrierPrice, bgkAdjustedBarrier, type UpDown } from "./barrier";
 import { sabrVol } from "./sabr";
 
@@ -20,6 +20,15 @@ describe("香草与数字:mpmath 40 位对拍", () => {
     for (const { name, cp, mkt, cash, asset } of fx.digital) {
       close(cashDigital(cp as CP, mkt), cash, 1, `${name} ${cp} cash`);
       close(assetDigital(cp as CP, mkt), asset, mkt.S, `${name} ${cp} asset`);
+    }
+  });
+  it("微笑上的数字:看涨价格对行权价求导", () => {
+    for (const { name, S, K, rd, rf, T, alpha, rho, nu, ref } of fx.smileDigital) {
+      const vol = (k: number) => sabrVol(fwd(S, rd, rf, T), k, T, { alpha, beta: 1, rho, nu }), f = (cp: CP, c: "dom" | "for") => smileDigital(cp, { S, K, rd, rf, T }, vol, c);
+      close(f("call", "dom"), ref.callDom, 1, `${name} K=${K} call dom`, 1e-8);
+      close(f("put", "dom"), ref.putDom, 1, `${name} K=${K} put dom`, 1e-8);
+      close(f("call", "for"), ref.callFor, S, `${name} K=${K} call for`, 1e-8);
+      close(f("put", "for"), ref.putFor, S, `${name} K=${K} put for`, 1e-8);
     }
   });
   it("隐含波动率反推:虚值一侧精确到 1e-9", () => {

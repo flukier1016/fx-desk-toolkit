@@ -1,19 +1,20 @@
-/** 数字与触碰期权:到期数字、单边触碰/不触碰、双边不触碰;赔付货币和支付时点都可选 */
+/** 数字与触碰期权:到期数字、单边触碰/不触碰、双边不触碰;赔付货币和支付时点都可选。到期数字按微笑定价 */
 import { useMemo, useState } from "react";
 import { useMarket, usePairParam } from "../state/useMarket";
 import { pairConv } from "../lib/conventions";
 import { marketErrors } from "../lib/marketState";
-import { assetDigital, cashDigital, doubleNoTouch, hitProbability, noTouch, oneTouch, type PayCcy, type PayTiming } from "../lib/digital";
+import { assetDigital, cashDigital, doubleNoTouch, hitProbability, noTouch, oneTouch, smileDigital, type PayCcy, type PayTiming } from "../lib/digital";
+import { pairSmile } from "../lib/surface";
 import type { CP } from "../lib/gk";
 import { fmt, fmtPct, fmtSigned } from "../lib/format";
-import { Card, Errors, Field, Note, Row, Seg } from "../components/ui";
+import { Card, Errors, Field, Note, Row, Seg, SmileNote } from "../components/ui";
 import { LineChart } from "../components/chart";
 
 const at = (k: number) => (m: { pair: string; S: number }) => +(m.S * k).toFixed(pairConv(m.pair).spotPrecision);
 
 export default function DigitalTouch() {
   const { mkt } = useMarket();
-  const { S, rd, rf, sigma, T, notional } = mkt;
+  const { S, rd, rf, sigma, T, rr25, bf25, notional } = mkt;
   const c = pairConv(mkt.pair), prec = c.spotPrecision, step = String(10 ** -prec);
 
   const [ccy, setCcy] = useState<PayCcy>("dom");
@@ -37,9 +38,11 @@ export default function DigitalTouch() {
   const price = (v: number) => fmtPct(v / unit, 2);
   const worth = (v: number) => `${fmt(v * notional, 0)} ${c.quote}`;
 
+  const smile = useMemo(() => pairSmile(mkt.pair, { S, rd, rf, T, sigma, rr25, bf25 }), [mkt.pair, S, rd, rf, T, sigma, rr25, bf25]);
   const dig = { S, K, rd, rf, sigma, T };
-  const d = ccy === "dom" ? cashDigital(cp, dig) : assetDigital(cp, dig);
-  const probITM = cashDigital(cp, dig) * Math.exp(rd * T);
+  const digTv = ccy === "dom" ? cashDigital(cp, dig) : assetDigital(cp, dig);
+  const d = smile ? smileDigital(cp, dig, smile.vol, ccy) : digTv;
+  const probITM = (smile ? smileDigital(cp, dig, smile.vol) : cashDigital(cp, dig)) * Math.exp(rd * T);
 
   const pHit = hitProbability(S, H, rd, rf, sigma, T);
   const ot = oneTouch(S, H, rd, rf, sigma, T, timing, ccy);
@@ -74,11 +77,13 @@ export default function DigitalTouch() {
         <Seg label="方向" value={cp} onChange={setCp} className="mb-3" options={[{ value: "call", label: "到期高于 K" }, { value: "put", label: "到期低于 K" }]} />
         <Field label="行权价 K" value={K} onChange={setK} step={step} min={0} />
         <div className="mt-3">
-          <Row k="价格" v={price(d)} tone="gold" />
+          <Row k="价格" hint={smile && "计入微笑"} v={price(d)} tone="gold" />
           <Row k="现值" v={worth(d)} />
-          <Row k="风险中性概率" hint={cp === "call" ? "Φ(d2)" : "Φ(−d2)"} v={fmtPct(probITM, 2)} />
+          <Row k="理论价 TV" hint="只用 ATM 波动率" v={price(digTv)} />
+          <Row k="风险中性概率" v={fmtPct(probITM, 2)} />
         </div>
-        <Note>只看到期那一刻;单一波动率没算 skew,实际用窄价差复制,价格会不同。</Note>
+        <Note>只看到期那一刻;价格等于无限窄的看涨或看跌价差,两条腿各用自己的波动率。</Note>
+        {ok && <SmileNote smile={smile} />}
       </Card>
 
       <Card title="单边触碰">

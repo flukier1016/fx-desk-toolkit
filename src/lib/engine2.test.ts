@@ -1,6 +1,6 @@
 /** 新引擎模块的不变量测试:数字/触碰、策略、情景矩阵、约定、自检器 */
 import { describe, it, expect } from "vitest";
-import { cashDigital, assetDigital, oneTouch, noTouch, hitProbability } from "./digital";
+import { cashDigital, assetDigital, smileDigital, oneTouch, noTouch, hitProbability } from "./digital";
 import { gkPrice, gk, type GKInputs } from "./gk";
 import { priceStrategy, payoffCurve, preset } from "./strategy";
 import { ladder, defaultSpotShocks, defaultVolShocks } from "./ladder";
@@ -19,6 +19,39 @@ describe("数字期权", () => {
   });
   it("复制关系: 香草call = 资产数字call − K·现金数字call", () => {
     near(gkPrice("call", b), assetDigital("call", b) - b.K * cashDigital("call", b), 1e-12);
+  });
+
+  const smiles: [string, (K: number) => number][] = [
+    ["全平", () => 0.055], ["看涨贵", (K) => 0.055 + 0.12 * Math.log(K / 7.2) + 0.9 * Math.log(K / 7.2) ** 2], ["看跌贵", (K) => 0.055 - 0.12 * Math.log(K / 7.2) + 0.9 * Math.log(K / 7.2) ** 2],
+  ];
+  const onSmile = (cp: "call" | "put", K: number, vol: (K: number) => number) => gkPrice(cp, { ...b, K, sigma: vol(K) });
+  it.each(smiles)("微笑上的数字(%s):看涨加看跌等于贴现因子;看涨 = 资产数字 − K·现金数字", (_, vol) => {
+    for (const K of [6.9, 7.1, 7.25, 7.5]) {
+      const m = { ...b, K }, f = (cp: "call" | "put", c: "dom" | "for") => smileDigital(cp, m, vol, c);
+      near(f("call", "dom") + f("put", "dom"), Math.exp(-b.rd * b.T), 1e-12);
+      near(f("call", "for") + f("put", "for"), b.S * Math.exp(-b.rf * b.T), 1e-12);
+      near(f("call", "for") - K * f("call", "dom"), onSmile("call", K, vol), 1e-12);
+      near(K * f("put", "dom") - f("put", "for"), onSmile("put", K, vol), 1e-12);
+    }
+  });
+  it.each(smiles)("微笑上的数字(%s):一串数字加起来就是看涨价差", (_, vol) => {
+    const lo = 7.0, hi = 7.5, n = 200, h = (hi - lo) / n; // ∫ 数字看涨(K) dK = C(lo) − C(hi),辛普森求和
+    let sum = 0;
+    for (let i = 0; i <= n; i++) sum += (i === 0 || i === n ? 1 : i % 2 ? 4 : 2) * smileDigital("call", { ...b, K: lo + i * h }, vol);
+    near((sum * h) / 3, onSmile("call", lo, vol) - onSmile("call", hi, vol), 1e-9);
+  });
+  it("微笑全平时退回单一波动率的公式;看涨贵时数字看涨比代入 σ(K) 便宜,看跌贵时反过来", () => {
+    const [[, flat], [, up], [, dn]] = smiles, naive = (vol: (K: number) => number) => cashDigital("call", { ...b, sigma: vol(b.K) });
+    near(smileDigital("call", b, flat), cashDigital("call", b), 1e-13);
+    near(smileDigital("put", b, flat, "for"), assetDigital("put", b), 1e-12);
+    expect(naive(up) - smileDigital("call", b, up)).toBeGreaterThan(0.01); // 差一个 vega·∂σ/∂K,3 个月 1% 以上
+    expect(smileDigital("call", b, dn) - naive(dn)).toBeGreaterThan(0.01);
+  });
+  it("微笑陡到概率密度为负时停在 0 和全额之间;输入缺失返回 NaN", () => {
+    const wild = (K: number) => 0.055 + 4 * Math.log(K / 7.2);
+    expect(smileDigital("call", { ...b, K: 7.3 }, wild)).toBe(0);
+    expect(smileDigital("put", { ...b, K: 7.3 }, wild)).toBe(Math.exp(-b.rd * b.T));
+    expect(smileDigital("call", { ...b, K: NaN }, smiles[1][1])).toBeNaN();
   });
 });
 

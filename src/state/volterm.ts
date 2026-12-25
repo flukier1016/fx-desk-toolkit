@@ -20,14 +20,18 @@ export const loadVolTerm = (): Saved => load(KEY, parse, { vols: {}, weekend: 0.
 export const workday = (d: number): number => { while (isWeekend(d)) d = addDays(d, 1); return d; };
 export const validEvents = (st: Saved): Ev[] => st.events.filter((e) => Number.isFinite(parseIso(e.iso)) && e.weight >= 0);
 export const eventMap = (evs: Ev[]): Map<number, number> => new Map(evs.map((e) => [parseIso(e.iso), e.weight]));
-/** 期限点。填过报价就只用填过的那几个,中间靠插值;一个都没填才用示例形状,并让它在期限 T 处正好等于顶部的 σ
- *  (所以把曲线上某一点写回顶部之后,曲线不变)。节假日前后两个期限会同一天到期,只留前一个 */
-export function pillars(st: Saved, m: { pair: string; sigma: number; T: number }, asof: number, cal: PairCal): VolNode[] {
+/** 这个货币对填过至少一个能用的报价 */
+export const quoted = (st: Saved, pair: string): boolean => TEN.some((t) => st.vols[pair]?.[t.label] > 0);
+/** 期限点。填过报价就只用填过的那几个,中间靠插值。一个都没填时:期限结构页用示例形状,并让它在期限 T 处正好等于顶部的 σ
+ *  (所以把曲线上某一点写回顶部之后,曲线不变);给头寸估值不能用编出来的形状,flat 让各点都取顶部的 σ。
+ *  节假日前后两个期限会同一天到期,只留前一个 */
+export function pillars(st: Saved, m: { pair: string; sigma: number; T: number }, asof: number, cal: PairCal, flat = false): VolNode[] {
   if (!Number.isFinite(asof) || isWeekend(asof)) return [];
   const all = TEN.map((t): VolNode => ({ label: t.label, day: optionDates(asof, t, cal).expiry, vol: (st.vols[m.pair]?.[t.label] ?? NaN) / 100 }));
   const distinct = (ns: VolNode[]) => ns.filter((n, i) => ns.findIndex((x) => x.day === n.day) === i);
   const own = distinct(all.filter((n) => n.vol > 0));
   if (own.length) return own;
+  if (flat) return distinct(all.map((n) => ({ ...n, vol: m.sigma })));
   const shape = distinct(all.map((n) => ({ ...n, vol: SHAPE[n.label] }))), curve = buildVolCurve(asof, shape, st.weekend, eventMap(validEvents(st)));
   const k = m.sigma / (curve && m.T > 0 ? curve.vol(addDays(asof, Math.max(1, Math.round(m.T * 365)))) : 1);
   return shape.map((n) => ({ ...n, vol: n.vol * k }));

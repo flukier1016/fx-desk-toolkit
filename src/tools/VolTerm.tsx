@@ -5,7 +5,7 @@ import { optionDates, pairCal } from "../lib/calendar";
 import { buildVolCurve } from "../lib/volterm";
 import { useKept, useMarket } from "../state/useMarket";
 import { save } from "../state/store";
-import { eventMap, KEY, loadVolTerm, pillars, TEN, validEvents, workday, type Ev, type Saved } from "../state/volterm";
+import { eventMap, KEY, loadVolTerm, pillars, quoted, TEN, validEvents, workday, type Ev, type Saved } from "../state/volterm";
 import { pairConv } from "../lib/conventions";
 import { marketErrors } from "../lib/marketState";
 import { fmt, fmtPct, plain, toTsv } from "../lib/format";
@@ -25,7 +25,7 @@ export default function VolTerm() {
   const asof = parseIso(asofIso);
   const [fromIso, setFrom] = useKept<string | null>("volterm.from", null), [toIsoStr, setTo] = useKept<string | null>("volterm.to", null); // null = 没动过,用默认日期;动过就原样留着,半截日期也不改写
 
-  const nodes = pillars(st, mkt, asof, cal), filled = TEN.some((t) => mine[t.label] > 0);
+  const nodes = pillars(st, mkt, asof, cal), filled = quoted(st, mkt.pair);
   const rows = nodes.length ? TEN.map((t) => ({ label: t.label, day: optionDates(asof, t, cal).expiry })) : [];
   const evs = validEvents(st);
   const noTop = marketErrors(mkt, filled ? [] : ["sigma", "T"]); // 填过报价就用不到顶部的 σ 和 T

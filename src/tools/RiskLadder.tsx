@@ -8,7 +8,7 @@ import { valueBook, type Position } from "../lib/book";
 import { useMarket } from "../state/useMarket";
 import { loadBook } from "../state/bookStore";
 import { isRecord, load, num, oneOf, save } from "../state/store";
-import { eventMap, loadVolTerm, pillars, validEvents, workday } from "../state/volterm";
+import { eventMap, loadVolTerm, pillars, quoted, validEvents, workday } from "../state/volterm";
 import { pairConv } from "../lib/conventions";
 import { marketErrors, PRICING } from "../lib/marketState";
 import { fmt, fmtPct, fmtSigned, plain, toTsv } from "../lib/format";
@@ -44,7 +44,7 @@ export default function RiskLadder() {
   const errs = marketErrors(mkt, PRICING), hn = Math.min(10, Math.max(1, Math.floor(s.n / 2)));
   if (!(s.stepPct > 0 && s.n >= 3)) errs.push("档距要为正,档数至少 3");
   else if ((hn * s.stepPct) / 100 >= 1) errs.push("即期下跌幅度到了 100%,缩小档距或档数");
-  const nodes = pillars(term, mkt, asof, cal), curve = mkt.sigma > 0 ? buildVolCurve(asof, nodes, term.weekend, eventMap(validEvents(term))) : null;
+  const filled = quoted(term, mkt.pair), nodes = pillars(term, mkt, asof, cal, true), curve = mkt.sigma > 0 ? buildVolCurve(asof, nodes, term.weekend, eventMap(validEvents(term))) : null;
   if (mkt.sigma > 0 && !curve) errs.push("期限结构页的设置有误,先去那一页改好");
   if (curve?.broken.length) errs.push(`期限结构里 ${curve.broken.map((n) => n.label).join("、")} 的总方差低于前一个期限,远期波动率不存在`);
 
@@ -55,7 +55,7 @@ export default function RiskLadder() {
   })), [mkt, asof, prec]);
 
   const ok = errs.length === 0 && curve !== null;
-  const ls = ok ? lines(demo ? sample : book, mkt, asof, (p, day) => (s.vol === "trade" ? p.sigma : curve.vol(day))) : [];
+  const ls = ok ? lines(demo ? sample : book, mkt, asof, (p, day) => (s.vol === "trade" ? p.sigma : filled ? curve.vol(day) : mkt.sigma)) : [];
   const pil = ok ? pillarLadder(ls, mkt, asof, nodes, curve) : [];
   const shocks = Array.from({ length: 2 * hn + 1 }, (_, i) => ((i - hn) * s.stepPct) / 100);
   const spot = ok ? spotLadder(ls, mkt, shocks) : [], base = spot[hn];
@@ -82,12 +82,12 @@ export default function RiskLadder() {
     <div className="grid gap-4">
       <Card title="设置">
         <div className="grid grid-cols-2 items-end gap-3 md:grid-cols-4">
-          <Seg label="估值用的波动率" value={s.vol} onChange={(vol) => set({ vol })} className="col-span-2" options={[{ value: "curve", label: "期限结构的 σ" }, { value: "trade", label: "各笔成交 σ" }]} />
+          <Seg label="估值用的波动率" value={s.vol} onChange={(vol) => set({ vol })} className="col-span-2" options={[{ value: "curve", label: filled ? "期限结构的 σ" : `顶部 σ ${fmtPct(mkt.sigma, 1)}` }, { value: "trade", label: "各笔成交 σ" }]} />
           <Field label="即期档距" value={s.stepPct} onChange={(stepPct) => set({ stepPct })} step="0.1" suffix="%" min={0} />
           <Field label="即期档数(奇数)" value={s.n} onChange={(n) => set({ n })} step="2" min={3} max={21} />
         </div>
         <Errors items={errs} />
-        <Note>{demo ? <><b className="text-gold">示例头寸</b>:头寸簿里没有能估值的 {mkt.pair} 头寸,这里先用 6 笔示例演示,不会写进头寸簿。</> : <>用头寸簿里能估值的 {live} 笔 {mkt.pair} 头寸,估值日 {toIso(asof)}(周{"日一二三四五六"[weekday(asof)]})。</>}</Note>
+        <Note>{demo ? <><b className="text-gold">示例头寸</b>:头寸簿里没有能估值的 {mkt.pair} 头寸,这里先用 6 笔示例演示,不会写进头寸簿。</> : <>用头寸簿里能估值的 {live} 笔 {mkt.pair} 头寸,估值日 {toIso(asof)}(周{"日一二三四五六"[weekday(asof)]})。</>}{!filled && `期限结构页还没填 ${mkt.pair} 的报价,各期限都取顶部的 σ。`}</Note>
       </Card>
 
       {ok && base && <>
@@ -101,7 +101,7 @@ export default function RiskLadder() {
                 <span className="absolute inset-y-0 rounded-sm" style={{ background: `var(--color-${r.vega >= 0 ? "forest" : "crimson"})`, width: `${(Math.abs(r.vega) / maxVega) * 50}%`, [r.vega >= 0 ? "left" : "right"]: "50%" }} />
               </span>] })),
             { key: "total", strong: true, cells: ["合计", "", fmt(sumOf("vega"), 0), fmt(sumOf("weighted"), 0), fmt(sumOf("gamma"), 0), fmt(sumOf("theta"), 0), sumOf("n"), "", ""] }]} />
-          <Note>{s.vol === "trade" ? "估值用各笔成交 σ,曲线只决定每笔 Vega 分到哪几个期限点。" : "Vega 是只把这一个期限点的 σ 抬 1% 的损益;夹在两点之间到期的头寸,按曲线插值分给两边。"}折 3M 是每笔按自己的天数乘 √(91 ÷ 天数);笔数、Gamma 和 Theta 按到期日归段。</Note>
+          <Note>{s.vol === "trade" ? "估值用各笔成交 σ,曲线只决定每笔 Vega 分到哪几个期限点。" : "Vega 是只动这一个期限点的 σ、每 1% 对应的损益(线性,不含凸性);夹在两点之间到期的头寸,按曲线插值分给两边。"}折 3M 是每笔按自己的天数乘 √(91 ÷ 天数);笔数、Gamma 和 Theta 按到期日归段。</Note>
           {off && <Note>合计和整本平移 1% 的 Vega({fmt(base.vega, 0)})不同:期限点抬 1%,中间日子的 σ 因周末权重和曲线斜率不一定正好动 1%。</Note>}
           {late && <Note>{nodes.length > 1 ? `${nodes[nodes.length - 1].label} 以后到期的头寸沿用最后一段的远期方差率,所以会在 ${nodes[nodes.length - 2].label} 上出现反方向的 Vega。` : `只填了 ${nodes[0].label} 一个期限点,更晚到期的头寸 Vega 也全部记在这里。`}</Note>}
         </Card>

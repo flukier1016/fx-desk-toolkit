@@ -1,0 +1,37 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      # build 里先跑 tsc -b,类型错误会在这一步拦下
+      - run: npm run build
+      # 断网用无头 Chrome 打开单文件产物,要求引擎自检全部通过
+      - run: npm run check:offline
+      - uses: actions/upload-artifact@v7
+        with:
+          name: fx-desk-toolkit
+          path: dist/index.html
+          if-no-files-found: error

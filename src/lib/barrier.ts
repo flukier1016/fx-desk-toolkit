@@ -93,3 +93,22 @@ export function barrierPrice(
   const cc = { ...c, B };
   return io === "in" ? knockIn(cp, ud, cc) : knockOut(cp, ud, cc);
 }
+
+export interface BarrierGreeks { price: number; delta: number; gamma: number; vegaPct: number; }
+
+/** 差分希腊字母。即期步长取 S 的万分之一;差分点越过障碍会把“已敲出”的价格混进来,离障碍太近时步长缩到距离的一半 */
+export function barrierGreeks(cp: CP, ud: UpDown, io: InOut, c: BarrierCtx, discreteObs?: number): BarrierGreeks {
+  const f = (S: number, sigma = c.sigma) => {
+    // 离散监控的障碍平移只跟初始现价的方向有关,差分时不能让它随 S 换边
+    const B = discreteObs && !touched(ud, c.S, c.B) ? bgkAdjustedBarrier(c.B, c.S, sigma, c.T, discreteObs) : c.B;
+    return barrierPrice(cp, ud, io, { ...c, S, sigma, B });
+  };
+  const eff = discreteObs && !touched(ud, c.S, c.B) ? bgkAdjustedBarrier(c.B, c.S, c.sigma, c.T, discreteObs) : c.B;
+  const gap = Math.abs(eff - c.S);
+  const h = Math.min(c.S * 1e-4, gap > 0 ? gap / 2 : Infinity), dv = Math.min(1e-4, c.sigma / 2);
+  const p0 = f(c.S), up = f(c.S + h), dn = f(c.S - h);
+  return {
+    price: p0, delta: (up - dn) / (2 * h), gamma: (up - 2 * p0 + dn) / (h * h),
+    vegaPct: ((f(c.S, c.sigma + dv) - f(c.S, c.sigma - dv)) / (2 * dv)) * 0.01,
+  };
+}

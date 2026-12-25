@@ -151,7 +151,7 @@ export default function App() {
                 <h1 aria-live="polite" className="sr-only text-sm font-semibold text-cloud lg:not-sr-only">{active.name} <span className="font-normal text-mute">{active.en}</span></h1>
                 <span className="hidden shrink-0 text-xs text-mute lg:inline">Alt + ← / → 切换工具</span>
               </div>
-              <ToolBoundary key={active.id}><active.C /></ToolBoundary>
+              <div data-tool-body><ToolBoundary key={active.id}><active.C /></ToolBoundary></div>
               <footer className="mt-8 border-t border-line pt-3 text-center text-[11px] text-mute">教育与自查用途,结果非投资建议,以交易台系统为准。</footer>
             </div>
           </main>

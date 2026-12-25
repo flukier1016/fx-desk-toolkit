@@ -1,4 +1,4 @@
-import { defineConfig } from "vite";
+import { defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { viteSingleFile } from "vite-plugin-singlefile";
@@ -7,4 +7,5 @@ import { viteSingleFile } from "vite-plugin-singlefile";
 export default defineConfig({
   plugins: [react(), tailwindcss(), viteSingleFile()],
   build: { chunkSizeWarningLimit: 4096 },
+  test: { testTimeout: 30_000 }, // 默认 5 秒。最慢的一条平时 1 到 2 秒,机器忙的时候会超时误报
 });

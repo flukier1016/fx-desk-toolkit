@@ -1,5 +1,5 @@
 /** 断网验证:用无头 Chrome 打开 dist/index.html,确认单文件自足、每个工具都能渲染、引擎自检全部通过。
- *  用法:npm run build && npm run check:offline(找不到 Chrome 时用环境变量 CHROME 指定路径)
+ *  用法:npm run build && npm run check:offline(找不到 Chrome 时用环境变量 CHROME 指定路径;每页限时 60 秒,OFFLINE_TIMEOUT 可改,单位毫秒)
  *
  *  判定只看 Chrome 输出的页面,不看退出码:页面完整输出之后,Chrome 收尾时偶尔会自己超时崩掉
  *  (“Teardown watchdog expired”,退出码 2),那不是页面的问题。页面不完整才重开一次,再不完整就报错。 */
@@ -15,27 +15,40 @@ const file = resolve(process.argv[2] ?? "dist/index.html");
 const fail = (msg) => { console.error(`✗ ${msg}`); process.exit(1); };
 if (!existsSync(file)) fail(`没有 ${file},先跑 npm run build`);
 
-const html = readFileSync(file, "utf8");
-const external = html.match(/<(?:script|link|img|iframe|source)\b[^>]*\b(?:src|href)=["'](?!data:|#)[^"']+["']/gi);
-if (external) fail(`产物引用了外部文件:${external.slice(0, 3).join(" ")}`);
+const html = readFileSync(file, "utf8"), css = (html.match(/<style\b[\s\S]*?<\/style>/gi) ?? []).join("\n");
+const external = [
+  ...(html.match(/<(?:script|link|img|iframe|source)\b[^>]*\b(?:src|href)=["'](?!data:|#)[^"']+["']/gi) ?? []),
+  ...(css.match(/@import[^;]+|url\(\s*["']?(?!data:|#|["'])[^)]+\)/gi) ?? []), // 样式里引的字体、图片:断网时只是悄悄换成默认的,页面看不出错
+];
+if (external.length) fail(`产物引用了外部文件:${external.slice(0, 3).join(" ")}`);
 
+if (process.env.CHROME && !existsSync(process.env.CHROME)) fail(`环境变量 CHROME 指的文件不存在:${process.env.CHROME}`);
 const chrome = [process.env.CHROME, "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/usr/bin/google-chrome", "/usr/bin/google-chrome-stable", "/usr/bin/chromium", "/usr/bin/chromium-browser",
   "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe"].find((p) => p && existsSync(p));
 if (!chrome) fail("找不到 Chrome,用环境变量 CHROME 指定可执行文件");
+
+// 不管怎么退出(报错、Ctrl+C),还开着的 Chrome 和临时目录都要收拾掉
+const live = new Map();
+const sweep = (profile) => {
+  live.get(profile)?.kill("SIGKILL"); live.delete(profile);
+  try { rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* 临时目录一时删不掉,不影响结论 */ }
+};
+process.on("exit", () => { for (const profile of [...live.keys()]) sweep(profile); });
+for (const [signal, code] of [["SIGINT", 130], ["SIGTERM", 143]]) process.on(signal, () => process.exit(code));
 
 let rough = 0; // 页面完整、但 Chrome 自己没有正常退出的次数
 /** 打开一次。dom:输出的整个页面,不完整时为 null;why:当时的情形,报错用 */
 const attempt = async (hash) => {
   const profile = mkdtempSync(join(tmpdir(), "fx-offline-"));
   try {
-    const r = await run(chrome, ["--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--disable-features=MacAppCodeSignClone", `--user-data-dir=${profile}`,
-      "--host-resolver-rules=MAP * ~NOTFOUND", "--virtual-time-budget=4000", "--dump-dom", pathToFileURL(file).href + hash], { maxBuffer: 32 * 1024 * 1024, timeout: 60_000 }).catch((e) => e); // 非零退出时,已经输出的内容在错误对象上
+    const job = run(chrome, ["--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--disable-features=MacAppCodeSignClone", `--user-data-dir=${profile}`,
+      "--host-resolver-rules=MAP * ~NOTFOUND", "--virtual-time-budget=4000", "--dump-dom", pathToFileURL(file).href + hash], { maxBuffer: 32 * 1024 * 1024, timeout: Number(process.env.OFFLINE_TIMEOUT ?? 60_000), killSignal: "SIGKILL" }); // 卡死的 Chrome 不理会 SIGTERM
+    live.set(profile, job.child);
+    const r = await job.catch((e) => e); // 非零退出时,已经输出的内容在错误对象上
     const out = String(r.stdout ?? ""), whole = /<\/html>\s*$/i.test(out), odd = r instanceof Error;
     if (whole && odd) rough++;
     return { dom: whole ? out : null, why: `退出码 ${odd ? (r.code ?? r.signal) : 0},输出 ${out.length} 个字符${odd ? `,${String(r.stderr ?? r.message).trim().split("\n").pop().slice(0, 160)}` : ""}` };
-  } finally {
-    try { rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* 临时目录一时删不掉,不影响结论 */ }
-  }
+  } finally { sweep(profile); }
 };
 const open = async (hash) => {
   const name = hash || "首页";
@@ -59,7 +72,8 @@ if (listed.length === 0 || missing.length || ids.length !== listed.length) fail(
 const bad = [];
 for (let i = 0; i < ids.length; i += 3) await Promise.all(ids.slice(i, i + 3).map(async (id) => {
   const page = await open(`#${id}`);
-  if (!page.includes(`data-active="${id}"`) || page.includes("data-tool-error")) bad.push(id);
+  const body = /data-tool-body[^>]*>([\s\S]*?)<footer\b/.exec(page)?.[1] ?? "", text = body.replace(/<[^>]*>/g, "").trim(); // 工具自己的内容,空白页也算失败
+  if (!page.includes(`data-active="${id}"`) || page.includes("data-tool-error") || text.length < 20) bad.push(id);
 }));
 if (bad.length) fail(`这些工具没有正常渲染:${bad.join("、")}`);
 if (rough) console.log(`(Chrome 有 ${rough} 次在页面完整输出之后没有正常退出,不影响结论)`);

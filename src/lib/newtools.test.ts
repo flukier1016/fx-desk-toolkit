@@ -8,7 +8,7 @@ import { buildStructure, type Dir, type Structure, type StructId, type StructMkt
 import { addDays, isWeekend, parseIso } from "./dates";
 import { fwd, gkPrice } from "./gk";
 import { impliedRd, simpleToCont } from "./cip";
-import { pairSmile } from "./surface";
+import { buildSmile, pairSmile } from "./surface";
 
 describe("NDF", () => {
   it("公允价 ⇄ 隐含收益率互为反函数,利率相等且天数基准相同时等于即期", () => {
@@ -155,6 +155,9 @@ describe("客户结构", () => {
       expect(Math.abs(r.solved - plain.solved)).toBeGreaterThan(0.005); // 美元看涨贵 0.8 个波动率时,执行价差 50 pips 以上
       expect(ok(buildStructure("ko-forward", dir, sm, NaN, far)).solved).toBeCloseTo(F, 5);
     }
+    // 高息货币那种很陡的微笑:修正撞上无套利边界,结果要标成只作参考
+    const q = { S: 18, rd: 0.08, rf: 0.045, T: 1, sigma: 0.13, rr25: 0.045, bf25: 0.004 }, smile = buildSmile(q, "forward")!, hot = { ...q, vol: smile.vol, vv: vannaVolga({ ...q, smile }) };
+    expect(ok(buildStructure("ko-forward", "sell", hot, NaN, 14)).capped).toBe(true); expect(ok(buildStructure("ko-forward", "buy", hot, NaN, 20.5)).capped).toBe(true);
   });
   it("到期实际汇率:保护价以外锁定,融资腿以内锁定,中间随市", () => {
     const r = ok(buildStructure("range", "buy", sm, F * 1.01));

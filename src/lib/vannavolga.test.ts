@@ -61,6 +61,8 @@ const setup = (q: (typeof MKTS)[number]) => {
   return { ...q, smile, vv: vannaVolga({ ...q, smile }), at: (z: number) => q.S * Math.exp(z * sd), van: (cp: CP, K: number, sigma = smile.vol(K)) => gkPrice(cp, { ...q, K, sigma }) };
 };
 const SETS = MKTS.map(setup);
+/** 高息货币那种很陡的微笑:RR 是 ATM 的三分之一,修正会撞上无套利边界 */
+const STEEP = setup({ S: 18, rd: 0.08, rf: 0.045, T: 1, sigma: 0.13, rr25: 0.045, bf25: 0.004 });
 /** 8 种敲入敲出 × 障碍远近 × 行权价 */
 const each = (s: ReturnType<typeof setup>, f: (cp: CP, ud: UpDown, K: number, B: number) => void, zs = [0.4, 1, 2]) => {
   for (const cp of CPS) for (const ud of UDS) for (const zb of zs) for (const zk of [-1.2, -0.3, 0.5, 1.4]) f(cp, ud, s.at(zk), s.at(ud === "up" ? zb : -zb));
@@ -100,24 +102,50 @@ describe("恒等式", () => {
     }
     expect(onEdge).toBeGreaterThan(20); // 这组参数确实碰到了边界
   });
-  it("返还金:敲出时按触碰即付算,敲入时按不触碰算", () => {
-    for (const s of SETS) for (const ud of UDS) {
-      const K = s.at(0), B = s.at(ud === "up" ? 1 : -1), R = 0.02 * s.S, px = (io: InOut, rebate: number) => s.vv.barrier("call", ud, io, { K, B, rebate }).price;
-      near(px("out", R) - px("out", 0), R * s.vv.oneTouch(B, "hit").price, 1e-13 * s.S); near(px("in", R) - px("in", 0), R * s.vv.noTouch(B).price, 1e-13 * s.S);
+  it("返还金:敲出时按触碰即付算,敲入时按不触碰算;离散监控用平移后的障碍", () => {
+    for (const s of SETS) for (const ud of UDS) for (const obs of [undefined, 20]) {
+      const K = s.at(0), B = s.at(ud === "up" ? 1 : -1), R = 0.02 * s.S, px = (io: InOut, rebate: number) => s.vv.barrier("call", ud, io, { K, B, rebate }, obs).price;
+      const Be = obs ? bgkAdjustedBarrier(B, s.S, s.sigma, s.T, obs) : B;
+      near(px("out", R) - px("out", 0), R * s.vv.oneTouch(Be, "hit").price, 1e-13 * s.S); near(px("in", R) - px("in", 0), R * s.vv.noTouch(Be).price, 1e-13 * s.S);
     }
   });
-  it("三只对冲香草的 vega、vanna、volga 加起来等于合约的;平值香草只需要它自己", () => {
+  it("三只对冲香草的 vega、vanna、volga 加起来等于合约的(连同返还金);平值香草只需要它自己", () => {
     for (const s of SETS) {
       each(s, (cp, ud, K, B) => {
-        const c = { S: s.S, K, B, rd: s.rd, rf: s.rf, sigma: s.sigma, T: s.T }, q = s.vv.barrierHedge(cp, ud, "out", { K, B }), g = (f: (m: typeof c) => number) => q.reduce((a, l) => a + l.qty * f({ ...c, K: l.K }), 0);
+        const c = { S: s.S, K, B, rd: s.rd, rf: s.rf, sigma: s.sigma, T: s.T, rebate: 0.03 * s.S }, q = s.vv.barrierHedge(cp, ud, "out", { K, B, rebate: c.rebate }), g = (f: (m: typeof c) => number) => q.reduce((a, l) => a + l.qty * f({ ...c, K: l.K }), 0);
         const f = (S: number, sigma: number) => barrierPrice(cp, ud, "out", { ...c, S, sigma }), e = 0.02 * s.sigma, scale = s.S * Math.sqrt(s.T);
         near(g((m) => gk("call", m).vega) / scale, (barrierGreeks(cp, ud, "out", c).vegaPct * 100) / scale, 1e-4);
         near((g(volga) * s.sigma) / scale, ((f(s.S, s.sigma + e) - 2 * f(s.S, s.sigma) + f(s.S, s.sigma - e)) / (e * e)) * s.sigma / scale, 2e-2);
         expect(Number.isFinite(g(vanna))).toBe(true);
       }, [1, 2]);
       const atm = s.smile.rows.find((r) => r.label === "ATM")!.strike;
-      s.vv.barrierHedge("call", "down", "out", { K: atm, B: s.at(-12) }).forEach((l) => near(l.qty, l.label === "ATM" ? 1 : 0, 1e-6, l.label));
+      const legs = s.vv.barrierHedge("call", "down", "out", { K: atm, B: s.at(-12) }); legs.forEach((l) => near(l.qty, l.label === "ATM" ? 1 : 0, 1e-6, l.label));
+      expect(legs.map((l) => [l.label, l.cp, l.K, l.sigma])).toEqual([["25ΔP", "put"], ["ATM", "call"], ["25ΔC", "call"]].map(([label, cp]) => { const r = s.smile.rows.find((x) => x.label === label)!; return [label, cp, r.strike, r.sigma]; }));
     }
+  });
+});
+
+describe("无套利边界", () => {
+  type Set = ReturnType<typeof setup>;
+  /** 到期落在 B 的一侧、付 1 本币:用很窄的看涨或看跌价差另算,不用 smileDigital */
+  const digital = (s: Set, cp: CP, B: number) => { const h = 1e-4 * s.S, [a, b] = [B - h, B + h].map((k) => s.van(cp, k)); return Math.abs(b - a) / (2 * h); };
+  /** 敲出期权不会比它的到期支付(只算障碍安全一侧)更贵 */
+  const top = (s: Set, cp: CP, ud: UpDown, K: number, B: number) => {
+    const beyond = cp === "call" ? K >= B : K <= B, cut = s.van(cp, B) + Math.abs(B - K) * digital(s, cp, B);
+    return (cp === "call") === (ud === "down") ? (beyond ? s.van(cp, K) : cut) : beyond ? 0 : s.van(cp, K) - cut;
+  };
+  it("价格不为负、不超过到期支付;停在边界上而且越过太多的才标出来", () => {
+    let flagged = 0, quiet = 0; // 标出来的;停在边界上但只越过一点、不标的
+    const see = (x: VvPrice, max: number, unit: number, what: string) => {
+      expect(x.price, what).toBeGreaterThanOrEqual(0); expect(x.price - max, what).toBeLessThan(1e-6 * unit);
+      const edge = max > 1e-4 * unit && (x.price === 0 || Math.abs(x.price - max) < 1e-6 * unit); flagged += +x.capped; quiet += +(edge && !x.capped);
+    };
+    for (const s of [...SETS, STEEP]) {
+      each(s, (cp, ud, K, B) => see(s.vv.barrier(cp, ud, "out", { K, B }), top(s, cp, ud, K, B), s.S, `${s.S} ${cp} ${ud} K${K} B${B}`));
+      for (const z of [-2.5, -2, -1, 1, 2, 2.5]) see(s.vv.noTouch(s.at(z)), digital(s, z < 0 ? "call" : "put", s.at(z)), 1, `${s.S} nt ${z}`);
+    }
+    expect(flagged).toBeGreaterThan(10); expect(quiet).toBeGreaterThan(0);
+    for (const z of [-2.5, -2]) { const x = STEEP.vv.noTouch(STEEP.at(z)); expect(x.capped).toBe(true); near(x.price, digital(STEEP, "call", STEEP.at(z)), 1e-7); }
   });
 });
 

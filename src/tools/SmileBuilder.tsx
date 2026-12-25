@@ -58,7 +58,7 @@ export default function SmileBuilder() {
         </div>
         <div className="mt-3 grid gap-3">
           <Check checked={use10} onChange={setUse10}>加入 10Δ 报价</Check>
-          <div className="grid gap-3 sm:grid-cols-3">
+          <div className="grid gap-3 sm:grid-cols-3 md:grid-cols-1 xl:grid-cols-3">
             <Select label="Delta 约定" value={conv} onChange={(v) => setPicked({ ...mine, conv: v })} options={CONVS.map((v) => ({ value: v, label: CONV_LABEL[v] + (v === own ? "(常用)" : "") }))} />
             <Select label="ATM 口径" value={atm} onChange={(v) => setPicked({ ...mine, atm: v })} options={(["dns", "atmf"] as const).map((v) => ({ value: v, label: ATM_LABEL[v] + (v === c.atm ? "(常用)" : "") }))} />
             <Select label="BF 口径" value={bf} onChange={(v) => setPicked({ ...mine, bf: v })} options={(["market", "smile"] as const).map((v) => ({ value: v, label: BF_LABEL[v] + (v === c.bf ? "(常用)" : "") }))} />

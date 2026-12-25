@@ -45,7 +45,8 @@ export default function Structures() {
   const errs = marketErrors(mkt, [...PRICING, "notional", "rr25", "bf25"]);
   if (errs.length === 0 && !smile) errs.push("微笑页的 RR/BF 推不出正常的微笑,先去那边修正");
   const vv = errs.length || !smile ? null : vannaVolga({ S, rd, rf, T, sigma, smile });
-  const st = vv && smile && buildStructure(id, dir, { S, rd, rf, T, sigma, vol: smile.vol, vv }, K, id === "ko-forward" ? B : cap);
+  const Kx = fmt(K, prec) === fmt(F, prec) ? F : K; // 照抄页面上的远期作保护价,差的只是四舍五入,就按远期本身算
+  const st = vv && smile && buildStructure(id, dir, { S, rd, rf, T, sigma, vol: smile.vol, vv }, Kx, id === "ko-forward" ? B : cap);
   if (typeof st === "string") errs.push(STRUCT_ERRORS[st]);
   const r = st && typeof st === "object" ? st : null;
 
@@ -77,7 +78,7 @@ export default function Structures() {
         <Row k="普通远期" v={fmt(F, prec)} />
         {id === "ko-forward"
           ? <><Row k="未敲出时比远期" v={r ? pips(better(r.solved)) : "—"} tone="pos" /><Row k="敲出后" v="按市价换汇" tone="neg" /><Row k="只用 ATM 波动率的执行汇率" v={fmt(r?.flat ?? NaN, prec)} /></>
-          : <><Row k={id === "seagull" ? "封顶价以内最差" : "最差汇率"} hint={r ? `比远期${pips(better(K))}` : undefined} v={r ? fmt(K, prec) : "—"} />
+          : <><Row k={id === "seagull" ? "封顶价以内最差" : "最差汇率"} hint={r ? `比远期${pips(better(Kx))}` : undefined} v={r ? fmt(Kx, prec) : "—"} />
             <Row k="最好汇率" hint={id !== "participating" && r ? `比远期${pips(better(r.solved))}` : undefined} v={r ? (id === "participating" ? "随行情,不封顶" : fmt(r.solved, prec)) : "—"} tone="pos" /></>}
         <Row k="期初净权利金" v={r ? `${fmt(r.net * notional, 2)} ${c.quote}` : "—"} />
         <Note>{id === "ko-forward" ? "障碍腿用 vanna-volga 计入微笑页的报价,是近似价;" : "各腿波动率取自微笑页的报价;"}这是没有利润加点的中间价。</Note>

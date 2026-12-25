@@ -31,11 +31,12 @@ describe("本地存档", () => {
     save(BOOK_KEY, [good]); expect(loadBook(m, bad).map((p) => p.id)).toEqual(["a"]); expect(bad).not.toHaveBeenCalled(); expect(mem.has(`${BOOK_KEY}.bak`)).toBe(false);
     const raw = JSON.stringify([good, { ...good, id: "b", K: null }]); mem.set(BOOK_KEY, raw);
     const got = loadBook(m, bad); save(BOOK_KEY, got); // 页面随后会自动保存
-    expect(got.map((p) => p.id)).toEqual(["a"]); expect(bad).toHaveBeenCalledTimes(1); expect(mem.get(`${BOOK_KEY}.bak`)).toBe(raw);
+    expect(got.map((p) => p.id)).toEqual(["a"]); expect(bad.mock.calls).toEqual([[1]]); expect(mem.get(`${BOOK_KEY}.bak`)).toBe(raw);
+    save(BOOK_KEY, [good, { ...good, id: "b", K: null }, 3]); loadBook(m, bad); expect(bad).toHaveBeenLastCalledWith(2); // 说得出有几笔
   });
   it("头寸存档不是列表:当成空簿,原文留底并通知", () => {
     const bad = vi.fn(); mem.set(BOOK_KEY, '{"x":1}');
-    expect(loadBook({ pair: "USDCNY", S: 7.2 }, bad)).toEqual([]); expect(bad).toHaveBeenCalledTimes(1); expect(mem.get(`${BOOK_KEY}.bak`)).toBe('{"x":1}');
+    expect(loadBook({ pair: "USDCNY", S: 7.2 }, bad)).toEqual([]); expect(bad.mock.calls).toEqual([[0]]); expect(mem.get(`${BOOK_KEY}.bak`)).toBe('{"x":1}');
   });
   it("分货币对的参数:改一个,别的货币对那一份还在", () => expect(keepFor({ USDCNY: 7.25, USDJPY: 150 }, "USDJPY", 155)).toEqual({ USDCNY: 7.25, USDJPY: 155 }));
   it("切走再回来:自己填的原样留着(清空也算);没动过的,离开期间即期没变才留着", () => {

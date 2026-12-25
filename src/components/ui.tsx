@@ -47,6 +47,8 @@ export function Field({ label, value, onChange, step, suffix, min, max, placehol
 /** 日期只填了一半时浏览器给的也是空串,和真的清空分不开;改用这个值,parseIso 读它得 NaN,各页都当没填对 */
 const HALF = "?";
 export function DateField({ label, value, onChange }: { label: ReactNode; value: string; onChange: (v: string) => void }) {
+  const fresh = useRef(true);
+  useEffect(() => { if (fresh.current && value === HALF) onChange(""); fresh.current = false; }, [value, onChange]); // 切走再回来:填了一半的内容浏览器没留,框是空的,就按空的算
   const read = (e: { currentTarget: HTMLInputElement }) => { const el = e.currentTarget, v = el.validity.badInput ? HALF : el.value; if (v !== value) onChange(v); };
   return (
     <label className="block min-w-0">

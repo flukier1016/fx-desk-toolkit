@@ -31,7 +31,7 @@ export default function PositionBook() {
   const c = pairConv(mkt.pair), prec = c.spotPrecision;
   const now = workday(today()), cal = useMemo(() => pairCal(c.base, c.quote), [c]); // 周末按下一个工作日估值,和风险阶梯同一天
 
-  const [boot] = useState(() => { let bad = false; const book = loadBook(mkt, () => { bad = true; }); return { book, bad }; });
+  const [boot] = useState(() => { let bad = ""; const book = loadBook(mkt, (n) => { bad = n ? `有 ${n} 笔` : "整份都"; }); return { book, bad }; });
   const [book, setBook] = useState(boot.book);
   useEffect(() => save(BOOK_KEY, book), [book]);
   const [vol, setVol] = useKept<"trade" | "market">("book.vol", "trade");
@@ -43,7 +43,7 @@ export default function PositionBook() {
   const [notional, setNotional] = useKept("book.notional", mkt.notional);
   const [expiry, setExpiry] = useKept("book.expiry", toIso(workday(addDays(now, Math.round((mkt.T || 0.25) * 365)))));
   const [note, setNote] = useState("");
-  const [msg, setMsg] = useState(boot.bad ? `本机的头寸存档有读不懂的内容,没有载入;原文另存在浏览器存储的 ${BOOK_KEY}.bak` : "");
+  const [msg, setMsg] = useState(boot.bad && `本机的头寸存档${boot.bad}读不懂,没有载入;原文另存在浏览器存储的 ${BOOK_KEY}.bak`);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const end = parseIso(expiry), formErrs: string[] = [];
@@ -67,7 +67,7 @@ export default function PositionBook() {
   const errs = marketErrors(mkt, vol === "trade" ? ["S", "rd", "rf", "T"] : PRICING), ok = errs.length === 0;
   const rows = useMemo(() => (ok ? valueBook(book, mkt, now, vol) : []), [ok, book, mkt, now, vol]);
   const sum = totalRisk(rows), buckets = bucketRisk(rows);
-  const live = rows.filter((r) => r.status === "live").length, others = rows.length - live;
+  const live = rows.filter((r) => r.status === "live").length, others = rows.length - live, due = rows.filter((r) => r.status === "live" && r.days === 0).length;
   const maxVega = Math.max(...buckets.map((b) => Math.abs(b.risk.vega)), 1e-9);
   const unit = (u: "base" | "quote") => (u === "base" ? c.base : c.quote);
 
@@ -120,7 +120,7 @@ export default function PositionBook() {
             <Row k="对冲即期" tone="gold" v={live === 0 ? "—" : Math.abs(sum.delta) < 1 ? "已是 delta 中性" : `${sum.delta > 0 ? "卖出" : "买入"} ${fmt(Math.abs(sum.delta), 0)} ${c.base}(${fmt(Math.abs(sum.delta) / LOT, 2)} 手)`} />
             <Row k="Vanna" hint={`波动率动 1%,delta 变(${c.base})`} v={fmt(sum.vanna, 0)} />
           </div>
-          <Note>估值日 {toIso(now)}({wd(now)})。{others > 0 && `另有 ${others} 笔没有计入合计,原因见下方明细。`}</Note>
+          <Note>估值日 {toIso(now)}({wd(now)})。{due > 0 && `今天到期的 ${due} 笔按到期算,只剩内在价值,gamma、vega、theta 都记 0。`}{others > 0 && `另有 ${others} 笔没有计入合计,原因见下方明细。`}</Note>
         </Card>
 
         <Card title="按到期分桶">
@@ -172,7 +172,7 @@ export default function PositionBook() {
                     <td className={`pr-3 text-left font-sans ${risk ? (p.side === "buy" ? "text-forest" : "text-crimson") : ""}`}>{p.side === "buy" ? "买" : "卖"}</td>
                     <td className="pr-3 text-left">{p.cp === "call" ? "Call" : "Put"}</td>
                     <td className="pl-3">{fmt(p.K, pairConv(p.pair).spotPrecision)}</td>
-                    <td className="pl-3">{p.expiry ?? "跟随 T"}{status === "live" && <span className="text-mute"> ({fmt(days, 0)}天)</span>}</td>
+                    <td className="pl-3">{p.expiry ?? "跟随 T"}{status === "live" && <span className="text-mute"> ({days === 0 ? "今天到期" : `${fmt(days, 0)}天`})</span>}</td>
                     <td className="pl-3">{fmtPct(p.sigma, 2)}</td><td className="pl-3">{fmt(p.notional, 0)}</td>
                     {risk ? COLS.map((x) => <td key={x.k} className={`pl-3 ${tone(risk[x.k])}`}>{x.k === "pv" ? fmtSigned(risk.pv) : fmt(risk[x.k], 0)}</td>)
                       : <td colSpan={COLS.length} className="pl-3 font-sans">{status === "other-pair" && !isPair(p.pair) ? "本工具没有这个货币对,不计入" : STATUS[status]}</td>}

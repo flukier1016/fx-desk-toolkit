@@ -58,7 +58,7 @@ export const CONV_LABEL: Record<DeltaConv, string> = {
   spot: "即期 delta", forward: "远期 delta", "pa-spot": "PA 即期 delta", "pa-forward": "PA 远期 delta",
 };
 export const ATM_LABEL: Record<AtmConv, string> = { dns: "零 delta 跨式", atmf: "远期平值" };
-export const BF_LABEL: Record<BfConv, string> = { market: "市场宽跨", smile: "两翼均值 − ATM" };
+export const BF_LABEL: Record<BfConv, string> = { market: "市场宽跨", smile: "两翼均值" };
 /** 该货币对在这个期限的默认 delta 约定。1 年以内(含)随表,更长的用远期 delta:
  *  即期 delta 的上限是 e^(−rf·T),期限越长离 100% 越远,不同货币对之间没法比。
  *  界线放在 1.05:标准 1Y 遇上周末和假日最长有 376 天,仍算 1 年 */

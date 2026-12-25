@@ -65,7 +65,7 @@ export default function SmileBuilder() {
           </div>
         </div>
         <Errors items={errs} />
-        <Note>RR = 25Δ 看涨 σ 减 25Δ 看跌 σ;报价全站共用,组合策略和客户结构按该货币对的常用约定从中取 σ。</Note>
+        <Note>RR = 25Δ 看涨 σ 减 25Δ 看跌 σ;报价全站共用,其他页按该货币对的常用约定取 σ。</Note>
       </Card>
 
       <Card title="SABR 校准(β = 1)">

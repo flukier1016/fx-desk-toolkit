@@ -45,6 +45,16 @@ body {
 ::-webkit-scrollbar { width: 8px; height: 8px; }
 ::-webkit-scrollbar-thumb { background: var(--color-line); border-radius: 4px; }
 
+/* 下拉框去掉系统外观:Safari 的原生样式不认上下内边距,只有 20 像素高。箭头用渐变画,颜色跟着文字走 */
+select {
+  appearance: none;
+  padding-right: 1.5rem;
+  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(-45deg, transparent 50%, currentColor 50%);
+  background-position: right 0.8rem center, right 0.5rem center;
+  background-size: 0.3rem 0.3rem;
+  background-repeat: no-repeat;
+}
+
 /* 键盘焦点:全站一条规则,不靠各组件自己记得写 */
 :focus-visible { outline: 2px solid var(--color-gold); outline-offset: 1px; }
 

@@ -1,0 +1,69 @@
+/** L2 · 客户结构:给定保护价(或障碍),反解让总权利金为零的另一个参数。
+ *  buy = 客户将来要买外币(进口商):保护腿是看涨,融资腿是看跌;sell = 要卖外币(出口商):两者互换。
+ *  各腿波动率从微笑取;敲出远期的两条障碍腿统一用 ATM 波动率,没有做微笑修正,成交价会有差别。
+ */
+import { fwd, gkPrice, type CP } from "./gk";
+import { knockOut } from "./barrier";
+
+export type StructId = "range" | "participating" | "seagull" | "ko-forward";
+export type Dir = "buy" | "sell";
+export interface StructMkt { S: number; rd: number; rf: number; T: number; sigma: number; vol: (K: number) => number; }
+export interface StructLeg { cp: CP; K: number; qty: number; sigma: number; price: number; B?: number; }
+export interface Structure {
+  F: number; legs: StructLeg[]; net: number;
+  solved: number;                 // 反解出来的那个数:融资腿行权价、参与率或敲出远期的执行价
+  rate: (sT: number) => number;   // 到期即期为 sT 时客户的实际汇率(敲出远期指未敲出)
+}
+export type StructError = "input" | "side" | "order" | "none";
+export const STRUCT_ERRORS: Record<StructError, string> = {
+  input: "行权价和障碍要为正数",
+  side: "保护价要放在比远期差的一侧:买外币不低于远期,卖外币不高于远期",
+  order: "第二个价位要在保护价的更外侧;敲出障碍要在现价的不利一侧",
+  none: "这组参数没有零成本解",
+};
+
+const root = (f: (x: number) => number, lo: number, hi: number): number => {
+  const up = f(hi) > 0;
+  for (let i = 0; i < 200; i++) { const m = 0.5 * (lo + hi); if (m === lo || m === hi) break; if (f(m) > 0 === up) hi = m; else lo = m; }
+  return 0.5 * (lo + hi);
+};
+
+/** K:保护价(敲出远期不用);K2:海鸥的封顶价,或敲出障碍 */
+export function buildStructure(id: StructId, dir: Dir, m: StructMkt, K: number, K2 = NaN): Structure | StructError {
+  const F = fwd(m.S, m.rd, m.rf, m.T), s = dir === "buy" ? 1 : -1, prot: CP = dir === "buy" ? "call" : "put", fin: CP = dir === "buy" ? "put" : "call";
+  const px = (cp: CP, k: number) => gkPrice(cp, { S: m.S, K: k, rd: m.rd, rf: m.rf, sigma: m.vol(k), T: m.T });
+  const leg = (cp: CP, k: number, qty: number): StructLeg => ({ cp, K: k, qty, sigma: m.vol(k), price: px(cp, k) });
+  const done = (legs: StructLeg[], solved: number): Structure => ({
+    F, legs, solved, net: legs.reduce((a, l) => a + l.qty * l.price, 0),
+    rate: (x) => x - s * legs.reduce((a, l) => a + l.qty * Math.max(l.cp === "call" ? x - l.K : l.K - x, 0), 0),
+  });
+  if (![F, m.sigma, m.T].every((x) => x > 0)) return "input";
+
+  if (id === "ko-forward") {
+    if (!(K2 > 0)) return "input";
+    if (s * (K2 - m.S) <= 0) return "order";
+    const ko = (cp: CP, k: number) => knockOut(cp, dir === "buy" ? "up" : "down", { S: m.S, K: k, B: K2, rd: m.rd, rf: m.rf, sigma: m.sigma, T: m.T });
+    const net = (k: number) => s * (ko("call", k) - ko("put", k)); // 对客户的价值;买方随 k 递减、卖方随 k 递增
+    const [lo, hi] = [m.S / 20, m.S * 20];
+    if (!(net(lo) * net(hi) < 0)) return "none";
+    const k = root(net, lo, hi);
+    return done(([[prot, 1], [fin, -1]] as const).map(([cp, qty]) => ({ cp, K: k, qty, sigma: m.sigma, price: ko(cp, k), B: K2 })), k);
+  }
+
+  if (!(K > 0)) return "input";
+  if (id === "seagull") {
+    if (!(K2 > 0)) return "input";
+    if (s * (K2 - K) <= 0) return "order";
+  } else if (s * (K - F) < -1e-9 * F) return "side";
+
+  if (id === "participating") {
+    const cost = px(prot, K), credit = px(fin, K);
+    if (!(credit > 0) || cost > credit * (1 + 1e-12)) return "none";
+    return done([leg(prot, K, 1), leg(fin, K, -Math.min(1, cost / credit))], 1 - Math.min(1, cost / credit));
+  }
+  const need = px(prot, K) - (id === "seagull" ? px(prot, K2) : 0); // 要靠卖出融资腿收回的权利金
+  const f = (k: number) => px(fin, k) - need, far = dir === "buy" ? K / 20 : K * 20;
+  if (!(need > 0) || f(far) > 0 || f(K) < -1e-12 * F) return "none";
+  const kf = f(K) <= 0 ? K : root(f, Math.min(far, K), Math.max(far, K));
+  return done([leg(prot, K, 1), ...(id === "seagull" ? [leg(prot, K2, -1)] : []), leg(fin, kf, -1)], kf);
+}

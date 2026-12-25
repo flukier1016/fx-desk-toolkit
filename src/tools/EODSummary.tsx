@@ -4,7 +4,7 @@ import { Btn, Card, CopyBtn, DateField, Note } from "../components/ui";
 import { useMarket } from "../state/useMarket";
 import { isRecord, load, save } from "../state/store";
 import { pairConv } from "../lib/conventions";
-import { toIso, today } from "../lib/dates";
+import { parseIso, toIso, today } from "../lib/dates";
 import { fmt } from "../lib/format";
 
 const KEY = "eod-draft";
@@ -23,7 +23,7 @@ const parse = (r: unknown): Draft | null => {
   if (!isRecord(r)) return null;
   const d = empty();
   for (const k of Object.keys(d) as (keyof Draft)[]) if (typeof r[k] === "string") d[k] = r[k] as string;
-  return d.date ? d : { ...d, date: toIso(today()) };
+  return Number.isFinite(parseIso(d.date)) ? d : { ...d, date: toIso(today()) };
 };
 
 export default function EODSummary() {

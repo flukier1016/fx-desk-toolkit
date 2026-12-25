@@ -3,13 +3,15 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useKept, useMarket, usePairParam } from "../state/useMarket";
 import { isRecord, save } from "../state/store";
 import { BOOK_KEY, loadBook } from "../state/bookStore";
-import { pairConv, TENORS } from "../lib/conventions";
+import { TEN, workday } from "../state/volterm";
+import { pairConv } from "../lib/conventions";
 import { isPair, marketErrors, PRICING } from "../lib/marketState";
-import { addDays, parseIso, toIso, today } from "../lib/dates";
+import { optionDates, pairCal } from "../lib/calendar";
+import { addDays, isWeekend, parseIso, toIso, today, weekday } from "../lib/dates";
 import { bucketRisk, parseBook, totalRisk, valueBook, type Position, type Risk } from "../lib/book";
 import type { CP } from "../lib/gk";
 import { fmt, fmtPct, fmtSigned, plain, toTsv } from "../lib/format";
-import { Btn, Card, CopyBtn, DateField, Errors, Field, Note, RemoveBtn, Row, SaveBtn, Seg, type Tone } from "../components/ui";
+import { Btn, Card, CopyBtn, DateField, Errors, Field, Note, RemoveBtn, Row, SaveBtn, Scroll, Seg, type Tone } from "../components/ui";
 
 const LOT = 1_000_000;
 const COLS: { k: keyof Risk; label: string; unit: "base" | "quote"; hint?: string }[] = [
@@ -19,12 +21,15 @@ const COLS: { k: keyof Risk; label: string; unit: "base" | "quote"; hint?: strin
 ];
 const STATUS: Record<string, string> = { expired: "已到期,不计入", "other-pair": "切到该货币对才估值", bad: "参数无效,不计入" };
 const tone = (x: number) => (Math.abs(x) < 0.5 ? "text-cloud" : x > 0 ? "text-forest" : "text-crimson");
+const wd = (d: number) => `周${"日一二三四五六"[weekday(d)]}`;
+/** 合计的字号:数字越长字越小,宁可折行也不截断 */
+const size = (s: string) => (s.length > 15 ? "text-sm" : s.length > 11 ? "text-base" : "text-lg");
 const newId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
 
 export default function PositionBook() {
   const { mkt, setMkt } = useMarket();
   const c = pairConv(mkt.pair), prec = c.spotPrecision;
-  const now = today();
+  const now = workday(today()), cal = useMemo(() => pairCal(c.base, c.quote), [c]); // 周末按下一个工作日估值,和风险阶梯同一天
 
   const [boot] = useState(() => { let bad = false; const book = loadBook(mkt, () => { bad = true; }); return { book, bad }; });
   const [book, setBook] = useState(boot.book);
@@ -36,14 +41,15 @@ export default function PositionBook() {
   const [K, setK] = usePairParam("book.K", (m) => m.S);
   const [sigmaPct, setSigmaPct] = usePairParam("book.sigma", (m) => +(m.sigma * 100).toFixed(4));
   const [notional, setNotional] = useKept("book.notional", mkt.notional);
-  const [expiry, setExpiry] = useKept("book.expiry", toIso(addDays(now, Math.round((mkt.T || 0.25) * 365))));
+  const [expiry, setExpiry] = useKept("book.expiry", toIso(workday(addDays(now, Math.round((mkt.T || 0.25) * 365)))));
   const [note, setNote] = useState("");
   const [msg, setMsg] = useState(boot.bad ? `本机的头寸存档有读不懂的内容,没有载入;原文另存在浏览器存储的 ${BOOK_KEY}.bak` : "");
   const fileRef = useRef<HTMLInputElement>(null);
 
-  const formErrs: string[] = [];
+  const end = parseIso(expiry), formErrs: string[] = [];
   if (!(K > 0 && sigmaPct > 0 && notional > 0)) formErrs.push("行权价、波动率、名义都要为正");
-  if (expiry && !(parseIso(expiry) >= now)) formErrs.push("到期日不能早于今天");
+  if (expiry && !Number.isFinite(end)) formErrs.push("到期日没有填完整;要跟随 T 就整个清空");
+  else if (end < now) formErrs.push(`到期日不能早于估值日 ${toIso(now)}`);
 
   const add = () => {
     setBook((b) => [...b, { id: newId(), ts: Date.now(), pair: mkt.pair, side, cp, K, sigma: sigmaPct / 100, notional, expiry: expiry || undefined, note: note.trim() }]);
@@ -86,13 +92,14 @@ export default function PositionBook() {
           <DateField label="到期日(空 = 跟随 T)" value={expiry} onChange={setExpiry} />
         </div>
         <div className="mt-2 flex flex-wrap gap-1.5">
-          {TENORS.filter((t) => ["1W", "1M", "3M", "6M", "1Y"].includes(t.label)).map((t) => <Btn key={t.label} onClick={() => setExpiry(toIso(addDays(now, t.days)))}>{t.label}</Btn>)}
+          {TEN.filter((t) => ["1W", "1M", "3M", "6M", "1Y"].includes(t.label)).map((t) => <Btn key={t.label} onClick={() => setExpiry(toIso(optionDates(now, t, cal).expiry))}>{t.label}</Btn>)}
         </div>
         <label className="mt-3 block">
           <span className="mb-1 block text-xs text-slate2">备注</span>
           <input type="text" value={note} onChange={(e) => setNote(e.target.value)} maxLength={80} className="w-full rounded-md border border-line bg-panel2 px-2 py-1.5 text-sm text-cloud focus:border-gold" />
         </label>
         <Errors items={formErrs} />
+        {isWeekend(end) && <Note>{expiry} 是{wd(end)},期权不在周末到期。</Note>}
         <button type="button" onClick={add} disabled={formErrs.length > 0}
           className="mt-3 w-full rounded-md border border-gold bg-gold/15 px-3 py-2 text-sm font-bold text-gold enabled:hover:bg-gold enabled:hover:text-ink disabled:cursor-not-allowed disabled:opacity-40">记入头寸簿</button>
         <Note>只存在这台浏览器里,用来练习和核对,不是持仓系统。</Note>
@@ -101,23 +108,23 @@ export default function PositionBook() {
       <div className="grid min-w-0 content-start gap-4">
         <Card title={`${mkt.pair} 合计(${live} 笔)`} actions={<Seg label="重估波动率" value={vol} onChange={setVol} options={[{ value: "trade", label: "按成交 σ" }, { value: "market", label: `按当前 σ ${fmtPct(mkt.sigma, 1)}` }]} />}>
           <Errors items={errs} />
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
-            {COLS.map((x) => (
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-3 2xl:grid-cols-5">
+            {COLS.map((x) => { const v = fmt(sum[x.k], 0); return (
               <div key={x.k} className="min-w-0 rounded-lg border border-line bg-panel2/60 p-3">
                 <div className="text-[11px] text-slate2">{x.label} {unit(x.unit)}{x.hint && <span className="text-mute"> · {x.hint}</span>}</div>
-                <div className={`mt-1 truncate font-mono text-lg font-bold ${tone(sum[x.k])}`}>{fmt(sum[x.k], 0)}</div>
+                <div className={`mt-1 break-all font-mono font-bold ${size(v)} ${tone(sum[x.k])}`}>{v}</div>
               </div>
-            ))}
+            ); })}
           </div>
           <div className="mt-3">
             <Row k="对冲即期" tone="gold" v={live === 0 ? "—" : Math.abs(sum.delta) < 1 ? "已是 delta 中性" : `${sum.delta > 0 ? "卖出" : "买入"} ${fmt(Math.abs(sum.delta), 0)} ${c.base}(${fmt(Math.abs(sum.delta) / LOT, 2)} 手)`} />
             <Row k="Vanna" hint={`波动率动 1%,delta 变(${c.base})`} v={fmt(sum.vanna, 0)} />
           </div>
-          {others > 0 && <Note>另有 {others} 笔没有计入合计,原因见下方明细。</Note>}
+          <Note>估值日 {toIso(now)}({wd(now)})。{others > 0 && `另有 ${others} 笔没有计入合计,原因见下方明细。`}</Note>
         </Card>
 
         <Card title="按到期分桶">
-          <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="到期分桶,可横向滚动">
+          <Scroll label="到期分桶">
             <table aria-label="到期分桶" className="w-full min-w-[34rem] text-right font-mono text-xs">
               <thead><tr className="border-b border-line text-slate2">
                 <th scope="col" className="py-1.5 text-left font-normal">剩余期限</th><th scope="col" className="font-normal">笔数</th>
@@ -137,7 +144,7 @@ export default function PositionBook() {
                 ))}
               </tbody>
             </table>
-          </div>
+          </Scroll>
           <Note>各期限共用顶部的利率和波动率,没有期限结构;短端 gamma 集中、长端 vega 集中时要分开对冲。</Note>
         </Card>
       </div>
@@ -151,7 +158,7 @@ export default function PositionBook() {
       </>}>
         <p role="status" className="text-xs text-gold">{msg}</p>
         {book.length === 0 ? <p className="py-8 text-center text-xs text-slate2">还没有头寸,在上面记一笔就会出现在这里。</p> : (
-          <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="头寸明细,可横向滚动">
+          <Scroll label="头寸明细">
             <table aria-label="头寸明细" className="w-full min-w-[60rem] text-right font-mono text-xs">
               <thead><tr className="border-b border-line text-slate2">
                 {["货币对", "方向", "类型"].map((h) => <th key={h} scope="col" className="py-2 pr-3 text-left font-normal">{h}</th>)}
@@ -175,7 +182,7 @@ export default function PositionBook() {
                 ))}
               </tbody>
             </table>
-          </div>
+          </Scroll>
         )}
       </Card>
     </div>

@@ -43,11 +43,14 @@ export function Field({ label, value, onChange, step = "any", suffix, min, max, 
   );
 }
 
+/** 日期只填了一半时浏览器给的也是空串,和真的清空分不开;改用这个值,parseIso 读它得 NaN,各页都当没填对 */
+const HALF = "?";
 export function DateField({ label, value, onChange }: { label: ReactNode; value: string; onChange: (v: string) => void }) {
+  const read = (e: { currentTarget: HTMLInputElement }) => { const el = e.currentTarget, v = el.validity.badInput ? HALF : el.value; if (v !== value) onChange(v); };
   return (
     <label className="block min-w-0">
       <span className="mb-1 block text-xs text-slate2">{label}</span>
-      <input type="date" value={value} onChange={(e) => onChange(e.target.value)} className={`${INPUT} font-mono`} />
+      <input type="date" value={value === HALF ? "" : value} onChange={read} onBlur={read} onKeyUp={read} aria-invalid={value === HALF} className={`${INPUT} font-mono`} />
     </label>
   );
 }
@@ -157,13 +160,17 @@ export function RemoveBtn({ label, onClick }: { label: string; onClick: () => vo
   );
 }
 
-/** 数字表:第一列左对齐,其余右对齐;放不下时表格自己横向滚动,键盘也能滚 */
+/** 放不下就自己横向滚动的表格外框,键盘也能滚。relative 不能省:只给读屏软件看的文字是绝对定位的,没有它会撑宽整个页面 */
+export const Scroll = ({ label, children }: { label: string; children: ReactNode }) =>
+  <div className="relative overflow-x-auto" tabIndex={0} role="region" aria-label={`${label},可横向滚动`}>{children}</div>;
+
+/** 数字表:第一列左对齐,其余右对齐 */
 export function Table({ label, head, rows, className = "min-w-[34rem]" }: {
   label: string; head: ReactNode[]; rows: { key: string; cells: ReactNode[]; strong?: boolean }[]; className?: string;
 }) {
   const align = (i: number) => (i ? "pl-3" : "whitespace-nowrap text-left");
   return (
-    <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={`${label},可横向滚动`}>
+    <Scroll label={label}>
       <table aria-label={label} className={`w-full text-right font-mono text-xs ${className}`}>
         <thead><tr className="border-b border-line text-slate2">{head.map((h, i) => <th key={i} scope="col" className={`py-1.5 font-normal ${align(i)}`}>{h}</th>)}</tr></thead>
         <tbody>
@@ -174,7 +181,7 @@ export function Table({ label, head, rows, className = "min-w-[34rem]" }: {
           ))}
         </tbody>
       </table>
-    </div>
+    </Scroll>
   );
 }
 /** 表格里的小数字输入框 */

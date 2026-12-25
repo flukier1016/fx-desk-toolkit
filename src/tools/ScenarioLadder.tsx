@@ -7,7 +7,7 @@ import { isRecord, load, num, oneOf, save } from "../state/store";
 import { pairConv } from "../lib/conventions";
 import { marketErrors } from "../lib/marketState";
 import { fmt, fmtPct, fmtSigned, plain, toTsv } from "../lib/format";
-import { Btn, Card, CopyBtn, Errors, Field, Note, Seg, Select } from "../components/ui";
+import { Btn, Card, CopyBtn, Errors, Field, Note, Scroll, Seg, Select } from "../components/ui";
 
 const KEY = "fx-scenario-ladder-v1";
 const METRICS: { value: Metric; label: string; d: number }[] = [
@@ -86,7 +86,7 @@ export default function ScenarioLadder() {
       <Card title={s.metric === "pnl" ? `损益(${c.quote},名义 ${fmt(notional, 0)} ${c.base})` : `${def.label}(每 1 ${c.base})`}
         actions={<><Select label={<span className="sr-only">指标</span>} value={s.metric} onChange={(metric) => set({ metric })} options={METRICS} /><CopyBtn text={tsv} disabled={!grid}>复制到 Excel</CopyBtn></>}>
         {grid && (
-          <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="情景矩阵,可横向滚动">
+          <Scroll label="情景矩阵">
             <table aria-label="情景矩阵" className="w-full border-collapse text-right font-mono text-xs">
               <thead>
                 <tr>
@@ -112,7 +112,7 @@ export default function ScenarioLadder() {
                 ))}
               </tbody>
             </table>
-          </div>
+          </Scroll>
         )}
         <Note>横看一行是 delta 和 gamma,竖看一列是 vega;金框是当前市场,每格都重新定价,不是泰勒近似。</Note>
       </Card>

@@ -7,7 +7,7 @@ import { useKept, useMarket } from "../state/useMarket";
 import { marketErrors, PRICING, type MarketState } from "../lib/marketState";
 import { ATM_LABEL, BF_LABEL, CONV_LABEL, CONVS, defaultDelta, pairConv, type AtmConv, type BfConv } from "../lib/conventions";
 import { fmt, fmtPct, fmtSigned } from "../lib/format";
-import { Card, Check, Errors, Field, Note, Row, Seg, Select } from "../components/ui";
+import { Card, Check, Errors, Field, Note, Row, Scroll, Seg, Select } from "../components/ui";
 import { Legend, LineChart } from "../components/chart";
 
 const DELTA_TICKS = [[0.1, "10ΔC"], [0.25, "25ΔC"], [0.5, "ATM"], [0.75, "25ΔP"], [0.9, "10ΔP"]].map(([x, label]) => ({ x: x as number, label: label as string }));
@@ -98,7 +98,7 @@ export default function SmileBuilder() {
       </Card>
 
       <Card title="锚点行权价" className="md:col-span-2">
-        <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="锚点行权价,可横向滚动">
+        <Scroll label="锚点行权价">
           <table aria-label="锚点行权价" className="w-full min-w-[22rem] text-right text-sm">
             <thead>
               <tr className="border-b border-line text-xs text-slate2">
@@ -121,7 +121,7 @@ export default function SmileBuilder() {
               })}
             </tbody>
           </table>
-        </div>
+        </Scroll>
       </Card>
     </div>
   );

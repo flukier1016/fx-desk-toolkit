@@ -81,13 +81,17 @@ L0  数值原语        src/lib/norm.ts           Φ / φ / Φ⁻¹(高精度)
 | `fx-barrier-v3` | 障碍合约参数 | BarrierPricer |
 | `fx-book-v1` | 头寸簿 | PositionBook(RiskLadder 只读) |
 | `fx-cur-tool` | 当前工具页 | App |
+| `fx-cross-v1` | 交叉汇率的报价、直接价、相关系数 | CrossRates |
+| `fx-dates-v1` | 手填的掉期点,按货币对 | ValueDates |
 | `fx-market-pairs-v1` | 各货币对上次用的参数 | market |
 | `fx-market-v1` | 全局市场参数 | market |
+| `fx-ndf-v1` | 各币种的 NDF 输入 | NdfCalc |
 | `fx-quiz-known-v1` | 速练卡掌握情况 | Flashcards |
 | `fx-risk-ladder-v1` | 风险阶梯设置 | RiskLadder |
 | `fx-scenario-ladder-v1` | 矩阵设置 | ScenarioLadder |
 | `fx-strategy-legs-v1` | 旧版策略腿,只在第一次读 | StrategyBuilder |
 | `fx-strategy-v2` | 策略腿,按货币对 | StrategyBuilder |
+| `fx-structures-v1` | 客户结构和改过的价位,按货币对和方向 | Structures |
 | `fx-theme` | 深/浅主题(没选过就跟随系统) | App |
 | `fx-volterm-v1` | ATM 期限结构、周末权重、事件日 | VolTerm(RiskLadder 只读) |
 

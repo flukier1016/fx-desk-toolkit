@@ -1,32 +1,43 @@
 /** 客户结构:区间远期、参与远期、海鸥、敲出远期。给定保护价或障碍,反解让期初权利金为零的另一头 */
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { buildStructure, STRUCT_ERRORS, type Dir, type StructId } from "../lib/structures";
 import { pairSmile } from "../lib/surface";
 import { fwd } from "../lib/gk";
-import { useMarket, usePairParam } from "../state/useMarket";
+import { useMarket } from "../state/useMarket";
+import { isRecord, load, num, oneOf, save } from "../state/store";
 import { pairConv } from "../lib/conventions";
-import { marketErrors, type MarketState } from "../lib/marketState";
-import { fmt, fmtPct, fmtSigned } from "../lib/format";
-import { Card, Errors, Field, Note, Row, Seg, Select, Table } from "../components/ui";
+import { marketErrors } from "../lib/marketState";
+import { fmt, fmtPct } from "../lib/format";
+import { Btn, Card, Errors, Field, Note, Row, Seg, Select, Table } from "../components/ui";
 import { Legend, LineChart } from "../components/chart";
 
 const KINDS: { value: StructId; label: string; about: string }[] = [
-  { value: "range", label: "区间远期", about: "保护价以外锁死,融资腿以内也锁死,中间随市。" },
+  { value: "range", label: "区间远期", about: "越过保护价就锁在保护价,越过融资腿就锁在融资腿,中间随市。" },
   { value: "participating", label: "参与远期", about: "最差锁在保护价;行情有利时,按参与率分享好处。" },
   { value: "seagull", label: "海鸥", about: "保护只到封顶价为止,换来更好的融资腿;越过封顶价后重新暴露。" },
   { value: "ko-forward", label: "敲出远期", about: "价格比普通远期好,但途中碰到障碍就作废,最需要保护时反而没有。" },
 ];
+
+/** 改过的价位按“货币对|方向”分开记;没改过的跟着行情走 */
+type Levels = { K?: number; cap?: number; B?: number };
+interface Saved { id: StructId; dir: Dir; levels: Record<string, Levels> }
+const KEY = "fx-structures-v1";
+const parse = (r: unknown): Saved | null => isRecord(r) ? {
+  id: oneOf(r.id, KINDS.map((k) => k.value)) ?? "range", dir: oneOf(r.dir, ["buy", "sell"]) ?? "buy",
+  levels: isRecord(r.levels) ? Object.fromEntries(Object.entries(r.levels).flatMap(([k, v]) => (isRecord(v) ? [[k, { K: num(v.K) ?? undefined, cap: num(v.cap) ?? undefined, B: num(v.B) ?? undefined }]] : []))) : {},
+} : null;
 
 export default function Structures() {
   const { mkt } = useMarket();
   const { S, rd, rf, T, sigma, rr25, bf25, notional } = mkt;
   const c = pairConv(mkt.pair), prec = c.spotPrecision, step = String(10 ** -prec);
 
-  const [id, setId] = useState<StructId>("range"), [dir, setDir] = useState<Dir>("buy");
-  const at = (m: MarketState, k: number) => { const s = dir === "buy" ? 1 : -1, F = fwd(m.S, m.rd, m.rf, m.T); return +(F * Math.exp(s * k * m.sigma * Math.sqrt(m.T))).toFixed(pairConv(m.pair).spotPrecision); };
-  const [K, setK] = usePairParam((m) => at(m, 0.4)), [cap, setCap] = usePairParam((m) => at(m, 1.5)), [B, setB] = usePairParam((m) => at(m, 2));
-  const F = fwd(S, rd, rf, T);
-  const turn = (d: Dir) => { if (d === dir) return; setDir(d); for (const [x, set] of [[K, setK], [cap, setCap], [B, setB]] as const) set(+((F * F) / x).toFixed(prec)); }; // 价位绕远期镜像过去
+  const [{ id, dir, levels }, setSt] = useState<Saved>(() => load(KEY, parse, { id: "range", dir: "buy", levels: {} }));
+  useEffect(() => save(KEY, { id, dir, levels }), [id, dir, levels]);
+  const setId = (v: StructId) => setSt((x) => ({ ...x, id: v })), setDir = (v: Dir) => setSt((x) => ({ ...x, dir: v }));
+  const F = fwd(S, rd, rf, T), at = (k: number) => +(F * Math.exp((dir === "buy" ? 1 : -1) * k * sigma * Math.sqrt(T))).toFixed(prec);
+  const slot = `${mkt.pair}|${dir}`, own = levels[slot] ?? {}, { K = at(0.4), cap = at(1.5), B = at(2) } = own;
+  const set = (patch: Levels) => setSt((x) => ({ ...x, levels: { ...x.levels, [slot]: { ...x.levels[slot], ...patch } } }));
 
   const smile = useMemo(() => pairSmile(mkt.pair, { S, rd, rf, T, sigma, rr25, bf25 }), [mkt.pair, S, rd, rf, T, sigma, rr25, bf25]);
   const errs = marketErrors(mkt, ["rr25", "bf25"]);
@@ -35,7 +46,7 @@ export default function Structures() {
   if (typeof st === "string") errs.push(STRUCT_ERRORS[st]);
   const r = st && typeof st === "object" ? st : null;
 
-  const buy = dir === "buy", fin = buy ? "看跌" : "看涨", pips = (x: number) => `${fmtSigned(x * c.pipFactor, 0)} pips`;
+  const buy = dir === "buy", fin = buy ? "看跌" : "看涨", pips = (x: number) => `${x < 0 ? "差" : "好"} ${fmt(Math.abs(x) * c.pipFactor, 0)} pips`;
   const better = (x: number) => (buy ? F - x : x - F); // 正数 = 比普通远期好
   const kind = KINDS.find((k) => k.value === id)!;
   const chart = !r ? null : (() => {
@@ -47,12 +58,12 @@ export default function Structures() {
 
   return (
     <div className="grid gap-4 md:grid-cols-2">
-      <Card title="结构" className="md:col-span-2">
-        <Seg label="客户方向" value={dir} onChange={turn} className="mb-3 md:max-w-md" options={[{ value: "buy", label: `客户要买 ${c.base}(进口商)` }, { value: "sell", label: `客户要卖 ${c.base}(出口商)` }]} />
+      <Card title="结构" className="md:col-span-2" actions={<Btn disabled={!levels[slot]} onClick={() => setSt((x) => { const { [slot]: _, ...rest } = x.levels; return { ...x, levels: rest }; })}>恢复默认价位</Btn>}>
+        <Seg label="客户方向" value={dir} onChange={setDir} className="mb-3 md:max-w-md" options={[{ value: "buy", label: `客户要买 ${c.base}(进口商)` }, { value: "sell", label: `客户要卖 ${c.base}(出口商)` }]} />
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
           <Select label="结构" value={id} onChange={setId} options={KINDS} />
-          {id === "ko-forward" ? <Field label={`敲出障碍(${buy ? "上方" : "下方"})`} value={B} onChange={setB} step={step} min={0} /> : <Field label={`保护价(最${buy ? "高买" : "低卖"}价)`} value={K} onChange={setK} step={step} min={0} />}
-          {id === "seagull" && <Field label="封顶价(保护到此为止)" value={cap} onChange={setCap} step={step} min={0} />}
+          {id === "ko-forward" ? <Field label={`敲出障碍(${buy ? "上方" : "下方"})`} value={B} onChange={(v) => set({ B: v })} step={step} min={0} /> : <Field label={`保护价(最${buy ? "高买" : "低卖"}价)`} value={K} onChange={(v) => set({ K: v })} step={step} min={0} />}
+          {id === "seagull" && <Field label="封顶价(保护到此为止)" value={cap} onChange={(v) => set({ cap: v })} step={step} min={0} />}
         </div>
         <Errors items={errs} />
         <Note>{kind.about}</Note>
@@ -63,8 +74,8 @@ export default function Structures() {
         <Row k="普通远期" v={fmt(F, prec)} />
         {id === "ko-forward"
           ? <><Row k="未敲出时比远期" v={r ? pips(better(r.solved)) : "—"} tone="pos" /><Row k="敲出后" v="按市价换汇" tone="neg" /></>
-          : <><Row k={id === "seagull" ? "封顶价以内最差" : "最差汇率"} hint={r ? `比远期 ${pips(better(K))}` : undefined} v={r ? fmt(K, prec) : "—"} />
-            <Row k="最好汇率" hint={id !== "participating" && r ? `比远期 ${pips(better(r.solved))}` : undefined} v={r ? (id === "participating" ? "随行情,不封顶" : fmt(r.solved, prec)) : "—"} tone="pos" /></>}
+          : <><Row k={id === "seagull" ? "封顶价以内最差" : "最差汇率"} hint={r ? `比远期${pips(better(K))}` : undefined} v={r ? fmt(K, prec) : "—"} />
+            <Row k="最好汇率" hint={id !== "participating" && r ? `比远期${pips(better(r.solved))}` : undefined} v={r ? (id === "participating" ? "随行情,不封顶" : fmt(r.solved, prec)) : "—"} tone="pos" /></>}
         <Row k="期初净权利金" v={r ? `${fmt(r.net * notional, 2)} ${c.quote}` : "—"} />
         <Note>{id === "ko-forward" ? "两条障碍腿都用 ATM 波动率,没有做微笑修正,只作参考。" : "各腿波动率取自微笑页的报价;这是没有利润加点的中间价。"}</Note>
       </Card>

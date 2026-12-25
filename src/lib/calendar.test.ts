@@ -119,4 +119,8 @@ describe("零散日期插值", () => {
     expect(interpPoints(nodes, parseIso("2026-12-24"))).toBeNull();
     expect(interpPoints(nodes, parseIso("2027-04-01"))).toBeNull();
   });
+  it("有一档没填:跳过它,用两边的节点插值;要的正好是这一天也一样", () => {
+    const gap = [...nodes, n("2M", "2027-02-27", NaN)], x = interpPoints(gap, parseIso("2027-02-27"))!;
+    expect(x.pts).toBeCloseTo(-285, 10); expect([x.lo.label, x.hi.label]).toEqual(["1M", "3M"]);
+  });
 });

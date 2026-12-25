@@ -29,6 +29,13 @@ describe("期限点", () => {
 });
 describe("存档", () => {
   afterEach(() => vi.unstubAllGlobals());
+  it("报价、周末权重、事件都原样读回来;坏的数字丢掉,没存过用默认值", () => {
+    const mem = new Map<string, string>(); vi.stubGlobal("localStorage", { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v) });
+    expect(loadVolTerm()).toEqual({ vols: {}, weekend: 0.3, events: [] });
+    const st: Saved = { vols: { USDCNY: { "1M": 7, "3M": 7.2 }, EURUSD: { "1Y": 8 } }, weekend: 0.1, events: [{ iso: "2027-01-28", weight: 3 }] };
+    save(KEY, st); expect(loadVolTerm()).toEqual(st);
+    save(KEY, { ...st, vols: { USDCNY: { "1M": NaN, "3M": 7.2 }, EURUSD: 3 }, weekend: 0 }); expect(loadVolTerm()).toEqual({ ...st, vols: { USDCNY: { "3M": 7.2 } }, weekend: 0 });
+  });
   it("事件的权重清空后刷新,那一行还在,只是不计入", () => {
     const mem = new Map<string, string>(); vi.stubGlobal("localStorage", { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v) });
     save(KEY, { ...blank, events: [{ iso: "2027-01-28", weight: NaN }, { iso: "", weight: 2 }, { iso: "2027-01-29", weight: 2 }] });

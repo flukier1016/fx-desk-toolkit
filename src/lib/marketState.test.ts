@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { DEFAULT_MARKET, defaultMarket, marketErrors, sanitizeMarket, parseMarketJson, switchPair, remember } from "./marketState";
+import { DEFAULT_MARKET, defaultMarket, marketErrors, patchMarket, sanitizeMarket, parseMarketJson, switchPair, remember } from "./marketState";
 import { PAIRS, defaultDelta } from "./conventions";
 import { calibrateSabr } from "./sabr";
 import { smileStrikes } from "./smile";
@@ -47,6 +47,13 @@ describe("切换货币对", () => {
     const memory = remember({}, mine), jpy = { ...switchPair(mine, "USDJPY", memory), T: 1 };
     expect(jpy).toMatchObject({ pair: "USDJPY", S: 155, T: 1, notional: 3e6 });
     expect(switchPair(jpy, "USDCNY", remember(memory, jpy))).toEqual({ ...mine, T: 1 });
+  });
+  it("顶部改参数:换货币对时记住现在这一套,切回来恢复;同时给的别的字段也生效", () => {
+    let box = patchMarket({ mkt: defaultMarket("USDCNY"), memory: {} }, { S: 7.1234, T: 0.5 });
+    expect(box).toEqual({ mkt: { ...defaultMarket("USDCNY"), S: 7.1234, T: 0.5 }, memory: {} });
+    box = patchMarket(box, { pair: "USDJPY", sigma: 0.12 }); expect(box.mkt).toEqual({ ...defaultMarket("USDJPY"), sigma: 0.12, T: 0.5 });
+    box = patchMarket(box, { pair: "USDCNY" }); expect(box.mkt).toEqual({ ...defaultMarket("USDCNY"), S: 7.1234, T: 0.5 });
+    expect(patchMarket(box, { pair: "USDJPY" }).mkt.sigma).toBe(0.12);
   });
   it("记忆里的坏值不会带回来", () => {
     expect(switchPair(DEFAULT_MARKET, "GBPUSD", { GBPUSD: { ...defaultMarket("GBPUSD"), S: NaN } }).S).toBe(1.27);

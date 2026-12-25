@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { buildSmile } from "./surface";
+import { buildSmile, pairSmile } from "./surface";
+import { PAIRS, defaultDelta } from "./conventions";
 import { defaultMarket } from "./marketState";
 import { gk, gkPrice, strikeFromDelta, type CP, type DeltaConv } from "./gk";
 import { payoffCurve, payoffStats, preset, priceStrategy, valueCurve, type Leg } from "./strategy";
@@ -18,6 +19,20 @@ describe("由报价到微笑", () => {
   it("报价缺失、期限为零、翼波动率算成负数时返回 null,不给假曲线", () => {
     for (const bad of [{ rr25: NaN }, { T: 0 }, { sigma: -0.1 }, { S: 0 }, { bf25: -0.2 }]) expect(buildSmile({ ...m, ...bad }, "spot"), JSON.stringify(bad)).toBeNull();
     expect(buildSmile({ ...m, rr10: NaN }, "spot", true)!.rows).toHaveLength(3); // 10Δ 没填就只用三点
+  });
+  it("页面共用的入口按货币对的约定换算 BF:离岸报的是市场宽跨,境内人民币原样用", () => {
+    for (const c of PAIRS) {
+      const q = { ...defaultMarket(c.symbol), T: 1, rr25: -0.02, bf25: 0.005 }, s = pairSmile(c.symbol, q)!;
+      expect(Math.abs(s.bf25 - 0.005) > 1e-6, c.symbol).toBe(c.bf === "market"); expect(s.bf25, c.symbol).toBe(buildSmile(q, defaultDelta(c, 1), false, c.atm, c.bf)!.bf25);
+    }
+    expect(new Set(PAIRS.map((c) => c.bf))).toEqual(new Set(["market", "smile"]));
+  });
+  it("曲线穿过三个报价点、宽跨的价却没对上(这里只差千万分之一个波动率):exact 是 false", () => {
+    const q = { S: 1, rd: 0.02, rf: 0.02, T: 3, sigma: 0.15, rr25: -0.105, bf25: 0.00075 }, s = buildSmile(q, "spot", false, "dns", "market")!, ms = q.sigma + q.bf25;
+    expect(buildSmile({ ...q, bf25: s.bf25 }, "spot")!.exact).toBe(true); // 三个点本身是穿过的
+    const legs = (["call", "put"] as const).map((cp) => ({ cp, K: strikeFromDelta(cp, 0.25, q.S, q.rd, q.rf, ms, q.T, "spot") }));
+    const off = legs.reduce((a, l) => a + gkPrice(l.cp, { ...q, K: l.K, sigma: s.vol(l.K) }) - gkPrice(l.cp, { ...q, K: l.K, sigma: ms }), 0) / legs.reduce((a, l) => a + gk(l.cp, { ...q, K: l.K, sigma: ms }).vega, 0);
+    expect(Math.abs(off)).toBeGreaterThan(1e-8); expect(s.exact).toBe(false);
   });
 });
 

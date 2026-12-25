@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BOOK_KEY, loadBook } from "./bookStore";
 import { isRecord, load, loadText, num, numRows, save } from "./store";
+import { keepFor } from "./useMarket";
 
 const mem = new Map<string, string>();
 beforeEach(() => { mem.clear(); vi.stubGlobal("localStorage", { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v) }); });
@@ -36,6 +37,7 @@ describe("本地存档", () => {
     const bad = vi.fn(); mem.set(BOOK_KEY, '{"x":1}');
     expect(loadBook({ pair: "USDCNY", S: 7.2 }, bad)).toEqual([]); expect(bad).toHaveBeenCalledTimes(1); expect(mem.get(`${BOOK_KEY}.bak`)).toBe('{"x":1}');
   });
+  it("分货币对的参数:改一个,别的货币对那一份还在", () => expect(keepFor({ USDCNY: 7.25, USDJPY: 150 }, "USDJPY", 155)).toEqual({ USDCNY: 7.25, USDJPY: 155 }));
   it("浏览器禁用存储时不抛异常", () => {
     const deny = () => { throw new Error("SecurityError"); };
     vi.stubGlobal("localStorage", { getItem: deny, setItem: deny });

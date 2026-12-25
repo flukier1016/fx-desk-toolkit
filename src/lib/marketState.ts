@@ -68,6 +68,13 @@ export function remember(memory: PairMemory, m: MarketState): PairMemory {
   const own = Object.fromEntries(PAIR_FIELDS.map((k) => [k, m[k]])) as PairParams;
   return { ...memory, [m.pair]: own };
 }
+export interface MarketBox { mkt: MarketState; memory: PairMemory }
+/** 改几个参数。换货币对时先记住现在这一套,切回来能恢复 */
+export function patchMarket({ mkt, memory }: MarketBox, patch: Partial<MarketState>): MarketBox {
+  if (!patch.pair || patch.pair === mkt.pair) return { mkt: { ...mkt, ...patch }, memory };
+  const kept = remember(memory, mkt);
+  return { mkt: { ...switchPair(mkt, patch.pair, kept), ...patch }, memory: kept };
+}
 
 /** 导入 JSON:接受“导出”的市场参数,也接受头寸簿导出文件里的 market 段。没有任何可用字段时返回 null */
 export function parseMarketJson(text: string): { state: MarketState; fixed: string[] } | null {

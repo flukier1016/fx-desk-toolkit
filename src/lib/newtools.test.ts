@@ -162,6 +162,8 @@ describe("客户结构", () => {
   it("到期实际汇率:保护价以外锁定,融资腿以内锁定,中间随市", () => {
     const r = ok(buildStructure("range", "buy", sm, F * 1.01));
     expect(r.rate(9)).toBeCloseTo(F * 1.01, 12); expect(r.rate(5)).toBeCloseTo(r.solved, 12); expect(r.rate(F)).toBeCloseTo(F, 12);
+    const g = ok(buildStructure("seagull", "buy", sm, 7.2, 7.45)); // 封顶价以上保护只剩 0.25 的价差,市价每高 1 分客户就多付 1 分
+    expect([7.3, 7.45, 8, 9].map(g.rate).map((x) => +x.toFixed(10))).toEqual([7.2, 7.2, 7.75, 8.75]); expect(g.rate(5)).toBeCloseTo(g.solved, 12);
     const s = ok(buildStructure("range", "sell", sm, F * 0.99));
     expect(s.rate(5)).toBeCloseTo(F * 0.99, 12); expect(s.rate(9)).toBeCloseTo(s.solved, 12);
     const p = ok(buildStructure("participating", "buy", sm, F * 1.01)); // 跌 0.5 时客户享受到的比例 = 参与率
@@ -182,6 +184,7 @@ describe("客户结构", () => {
     expect(buildStructure("range", "sell", m, F * 1.02)).toBe("side");
     expect(buildStructure("seagull", "buy", m, 7.3, 7.25)).toBe("order");
     expect(buildStructure("ko-forward", "buy", m, NaN, 7.1)).toBe("order");
+    expect(F).toBeLessThan(7.19); expect(buildStructure("ko-forward", "buy", m, NaN, 7.19)).toBe("order"); // 在远期之上、却在现价之下:起始就已经敲出
     expect(buildStructure("range", "buy", m, NaN)).toBe("input");
     expect(buildStructure("seagull", "buy", m, 6.8, 7.1)).toBe("none"); // 实值价差太贵,卖看跌收不回来
   });

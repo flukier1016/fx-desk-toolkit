@@ -15,8 +15,8 @@ export function lines(book: Position[], m: BookMarket, today: number, volOf: (p:
   return book.flatMap((p) => {
     const days = p.expiry ? diffDays(today, parseIso(p.expiry)) : Math.round(m.T * 365);
     if (p.pair !== m.pair || !(days >= 0) || !(p.K > 0) || !Number.isFinite(p.notional)) return [];
-    const sigma = days === 0 ? p.sigma : volOf(p, addDays(today, days));
-    return sigma > 0 ? [{ p, days, sigma, n: (p.side === "buy" ? 1 : -1) * p.notional }] : [];
+    const sigma = days === 0 ? p.sigma : volOf(p, addDays(today, days)); // 周末权重取 0、又在周末到期时 σ 为 0:按折现后的内在价值算,不能漏掉
+    return sigma >= 0 ? [{ p, days, sigma, n: (p.side === "buy" ? 1 : -1) * p.notional }] : [];
   });
 }
 

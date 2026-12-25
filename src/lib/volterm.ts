@@ -47,6 +47,7 @@ export function buildVolCurve(today: number, nodes: VolNode[], weekend = 1, even
     sens: (day) => {
       const { i, share } = place(day), V = variance(day), T = diffDays(today, day) / 365;
       // W = Σ 权重 × σᵢ²Tᵢ,σ(day) = √(W/T),所以 ∂σ/∂σᵢ = 权重 × σᵢTᵢ ÷ √(W·T)
+      if (!(V > 0)) return ns.map(() => 0); // 权重全是 0 的几天,σ 恒为 0
       return ns.map((n, k) => ((k + 1 === i ? share : k + 1 === i - 1 ? 1 - share : 0) * n.vol * diffDays(today, n.day)) / 365 / Math.sqrt(V * T));
     },
     broken: ns.filter((_, i) => pts[i + 1].W < pts[i].W),

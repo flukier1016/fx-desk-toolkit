@@ -82,6 +82,11 @@ describe("即期阶梯", () => {
     expect(got.map((l) => l.days)).toEqual([0, 91]);
     const [r] = spotLadder([got[0]], m, [0]); near(r.pv, 0.2e6, 1e-6); near(r.delta, 1e6, 1e-6); expect([r.gamma, r.vega].map(Math.abs)).toEqual([0, 0]);
   });
+  it("周末权重填 0、又在周六到期:σ 为 0,按折现后的内在价值算进去(手算),不漏掉", () => {
+    const c = buildVolCurve(today, nodes, 0)!, one = lines([pos(1, { K: 7.1 })], m, today, (_, d) => c.vol(d)), [r] = spotLadder(one, m, [0]);
+    expect(one[0].sigma).toBe(0); near(r.pv, 99521.410205, 1e-5); near(r.delta, 999882.198720, 1e-5);
+    expect(pillarLadder(one, m, today, nodes, c).map((x) => [x.vega, x.weighted])).toEqual(nodes.concat(nodes[0]).map(() => [0, 0]));
+  });
   it("买一笔卖一笔同样的合约,处处为零", () => {
     for (const r of spotLadder(lines([pos(60), pos(60, { side: "sell" })], m, today, (p) => p.sigma), m, [-0.02, 0, 0.02])) expect([r.pnl, r.delta, r.gamma, r.vega, r.theta].map(Math.abs)).toEqual([0, 0, 0, 0, 0]);
   });

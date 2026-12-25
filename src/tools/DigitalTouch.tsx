@@ -1,172 +1,125 @@
-/** 数字·触碰期权定价 —— 卡1 数字期权(到期看一眼);卡2 触碰期权(全程盯路径);
- *  自检:cash C+P = e^{-rdT},OT+NT = e^{-rdT};SVG:one-touch 价随障碍 H 变化曲线。
- *  市场参数(S/rd/rf/σ/T/名义)全部来自全局 MarketBar,工具内只留 K 与 H。
- */
-import { useState } from "react";
-import { useMarket } from "../state/market";
+/** 数字与触碰期权:到期数字、单边触碰/不触碰、双边不触碰;赔付货币和支付时点都可选 */
+import { useMemo, useState } from "react";
+import { useMarket, usePairParam } from "../state/useMarket";
 import { pairConv } from "../lib/conventions";
-import { cashDigital, assetDigital, oneTouch, noTouch, hitProbability } from "../lib/digital";
+import { marketErrors } from "../lib/marketState";
+import { assetDigital, cashDigital, doubleNoTouch, hitProbability, noTouch, oneTouch, type PayCcy, type PayTiming } from "../lib/digital";
 import type { CP } from "../lib/gk";
-import { Card, Field, Select, Row, Note, fmt, fmtPct } from "../components/ui";
+import { fmt, fmtPct, fmtSigned } from "../lib/format";
+import { Card, Errors, Field, Note, Row, Seg } from "../components/ui";
+import { LineChart } from "../components/chart";
+
+const at = (k: number) => (m: { pair: string; S: number }) => +(m.S * k).toFixed(pairConv(m.pair).spotPrecision);
 
 export default function DigitalTouch() {
   const { mkt } = useMarket();
-  const conv = pairConv(mkt.pair);
   const { S, rd, rf, sigma, T, notional } = mkt;
-  const rnd = (x: number) => Number(x.toFixed(conv.spotPrecision));
-  const step = String(1 / conv.pipFactor);
+  const c = pairConv(mkt.pair), prec = c.spotPrecision, step = String(10 ** -prec);
 
-  // ── 本地参数:仅 K(数字行权价)与 H(触碰障碍)──
+  const [ccy, setCcy] = useState<PayCcy>("dom");
   const [cp, setCp] = useState<CP>("call");
-  const [K, setK] = useState(() => rnd(mkt.S * 1.007));
-  const [H, setH] = useState(() => rnd(mkt.S * 0.985));
-  // 切换货币对 → 价格量纲变了,K/H 跟随新即期重置(渲染期调整,React 推荐写法)
-  const [pairSeen, setPairSeen] = useState(mkt.pair);
-  if (pairSeen !== mkt.pair) {
-    setPairSeen(mkt.pair);
-    setK(Number((mkt.S * 1.007).toFixed(pairConv(mkt.pair).spotPrecision)));
-    setH(Number((mkt.S * 0.985).toFixed(pairConv(mkt.pair).spotPrecision)));
-  }
+  const [timing, setTiming] = useState<PayTiming>("expiry");
+  const [chart, setChart] = useState<"ot" | "dnt">("ot");
+  const [K, setK] = usePairParam(at(1.007));
+  const [H, setH] = usePairParam(at(0.985));
+  const [L, setL] = usePairParam(at(0.98));
+  const [U, setU] = usePairParam(at(1.02));
 
-  // ── 参数校验 ──
-  const errs: string[] = [];
-  if (!(Number.isFinite(S) && S > 0)) errs.push("即期 S 非法(顶部 MarketBar 修改)");
-  if (!(Number.isFinite(sigma) && sigma > 0)) errs.push("波动率 σ 必须为正(顶部 MarketBar 修改)");
-  if (!(Number.isFinite(T) && T > 0)) errs.push("期限 T 必须为正(顶部 MarketBar 修改)");
-  if (!(Number.isFinite(K) && K > 0)) errs.push("数字行权价 K 必须为正数");
-  if (!(Number.isFinite(H) && H > 0)) errs.push("触碰障碍 H 必须为正数");
+  const errs = marketErrors(mkt);
+  if (!(K > 0)) errs.push("行权价 K 要填正数");
+  if (!(H > 0)) errs.push("触碰价 H 要填正数");
+  if (!(L > 0 && U > L)) errs.push("双边区间要满足 0 < 下界 < 上界");
   const ok = errs.length === 0;
 
-  const df = Math.exp(-rd * T);
+  const pay = ccy === "dom" ? c.quote : c.base;
+  // 引擎返回本币现值;报价惯例是“占赔付金额的百分比”,付外币时要除以即期
+  const unit = ccy === "dom" ? 1 : S;
+  const price = (v: number) => fmtPct(v / unit, 2);
+  const worth = (v: number) => `${fmt(v * notional, 0)} ${c.quote}`;
+
   const dig = { S, K, rd, rf, sigma, T };
+  const d = ccy === "dom" ? cashDigital(cp, dig) : assetDigital(cp, dig);
+  const probITM = cashDigital(cp, dig) * Math.exp(rd * T);
 
-  // ── 卡1:数字期权(European digital,到期只看 S_T)──
-  const cashC = cashDigital("call", dig);
-  const cashP = cashDigital("put", dig);
-  const cash = cp === "call" ? cashC : cashP;
-  const asset = assetDigital(cp, dig);
-  const assetC = assetDigital("call", dig);
-  const assetP = assetDigital("put", dig);
-  const probITM = df > 0 ? cash / df : NaN; // 风险中性行权概率 Φ(±d2)
-
-  // ── 卡2:触碰期权(path-dependent,全程连续监控)──
   const pHit = hitProbability(S, H, rd, rf, sigma, T);
-  const ot = oneTouch(S, H, rd, rf, sigma, T);
-  const nt = noTouch(S, H, rd, rf, sigma, T);
-  const touchDir = H < S ? "下触碰 Down-touch(即期跌破 H 即触发)"
-    : H > S ? "上触碰 Up-touch(即期升破 H 即触发)"
-    : "H = S:起始即触碰(P_hit = 100%)";
+  const ot = oneTouch(S, H, rd, rf, sigma, T, timing, ccy);
+  const otExp = oneTouch(S, H, rd, rf, sigma, T, "expiry", ccy);
+  const nt = noTouch(S, H, rd, rf, sigma, T, ccy);
 
-  // ── SVG:one-touch 价随 H 变化(H ∈ S±5%,60 点)──
-  const N = 60;
-  const hLo = S * 0.95, hHi = S * 1.05;
-  const Hs = Array.from({ length: N }, (_, i) => hLo + ((hHi - hLo) * i) / (N - 1));
-  const ys = Hs.map((h) => oneTouch(S, h, rd, rf, sigma, T));
-  const PX0 = 52, PX1 = 616, PY0 = 18, PY1 = 192;
-  const X = (h: number) => PX0 + ((h - hLo) / (hHi - hLo)) * (PX1 - PX0);
-  const Y = (v: number) => PY1 - (Math.max(v, 0) / (df * 1.06)) * (PY1 - PY0);
-  const path = Hs.map((h, i) => `${i === 0 ? "M" : "L"}${X(h).toFixed(1)},${Y(ys[i]).toFixed(1)}`).join(" ");
-  const hInRange = ok && H >= hLo && H <= hHi;
-  const mono = "ui-monospace, Menlo, monospace";
+  const dnt = doubleNoTouch(S, L, U, rd, rf, sigma, T, ccy);
+  const pStay = doubleNoTouch(S, L, U, rd, rf, sigma, T) * Math.exp(rd * T);
+  const outside = S <= L || S >= U;
+
+  const reach = Math.min(0.5, 3.2 * sigma * Math.sqrt(T));
+  const pts = useMemo((): [number, number][] => {
+    if (!ok) return [];
+    return Array.from({ length: 101 }, (_, i): [number, number] => {
+      if (chart === "ot") { const h = S * (1 - reach + (2 * reach * i) / 100); return [h, oneTouch(S, h, rd, rf, sigma, T, timing, ccy) / unit]; }
+      const w = (reach * (i + 1)) / 101;
+      return [w, doubleNoTouch(S, S * (1 - w), S * (1 + w), rd, rf, sigma, T, ccy) / unit];
+    });
+  }, [ok, chart, S, rd, rf, sigma, T, timing, ccy, reach, unit]);
 
   return (
-    <div className="grid gap-4 lg:grid-cols-2">
-      <Card title="卡1 · 数字期权 Digital(到期看一眼)">
-        <div className="grid grid-cols-2 gap-3">
-          <Select<CP> label="方向 CP" value={cp} onChange={setCp}
-            options={[{ value: "call", label: "看涨 Call(S_T > K 付)" }, { value: "put", label: "看跌 Put(S_T < K 付)" }]} />
-          <Field label={`数字行权价 K(默认 S×1.007)`} value={K} onChange={setK} step={step} />
+    <div className="grid gap-4 lg:grid-cols-3">
+      <Card className="lg:col-span-3">
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+          <Seg label="赔付货币" value={ccy} onChange={setCcy} options={[{ value: "dom", label: `付 ${c.quote}` }, { value: "for", label: `付 ${c.base}` }]} className="min-w-52" />
+          <p className="text-xs text-slate2">价格按赔付金额的百分比报;现值按赔付 {fmt(notional, 0)} {pay} 折成 {c.quote}。</p>
         </div>
-        {ok ? (
-          <div className="mt-3">
-            <Row k="现金数字 Cash-or-nothing" hint={`到期付 1 ${conv.quote}(本币)`} v={`${fmt(cash, 4)} ${conv.quote}`} />
-            <Row k="资产数字 Asset-or-nothing" hint={`到期付 1 ${conv.base}(外币)`} v={`${fmt(asset, 4)} ${conv.quote}`} />
-            <Row k="风险中性行权概率" hint={cp === "call" ? "Φ(d₂) = Cash/df" : "Φ(−d₂)"} v={fmtPct(probITM, 2)} />
-            <Row k="自检:CashC + CashP = e^{−rd·T}" hint="现金数字对称性" tone="gold"
-              v={`${fmt(cashC, 4)} + ${fmt(cashP, 4)} = ${fmt(cashC + cashP, 4)} ≈ ${fmt(df, 4)}`} />
-            <Row k="自检:AssetC + AssetP = S·e^{−rf·T}" hint="资产数字对称性" tone="gold"
-              v={`${fmt(assetC + assetP, 4)} ≈ ${fmt(S * Math.exp(-rf * T), 4)}`} />
-            <Row k={`名义换算 · 现金数字付 ${fmt(notional, 0)} ${conv.quote}`} hint="现值 = Cash × 名义"
-              v={`${fmt(cash * notional, 0)} ${conv.quote}`} tone="pos" />
-            <Row k={`名义换算 · 资产数字付 ${fmt(notional, 0)} ${conv.base}`} hint="现值 = Asset × 名义"
-              v={`${fmt(asset * notional, 0)} ${conv.quote}`} tone="pos" />
-          </div>
-        ) : (
-          <div className="mt-3 rounded-md border border-crimson/60 bg-crimson/10 p-2.5 text-xs leading-relaxed text-crimson">
-            {errs.map((e, i) => <div key={i}>· {e}</div>)}
-          </div>
-        )}
+        <Errors items={errs} />
       </Card>
 
-      <Card title="卡2 · 触碰期权 One-touch / No-touch(全程盯路径)">
-        <div className="grid grid-cols-2 gap-3">
-          <Field label={`触碰障碍 H(默认 S×0.985)`} value={H} onChange={setH} step={step} />
-          <div className="flex items-end pb-1">
-            <span className={`text-xs ${H === S ? "text-crimson" : H < S ? "text-steel" : "text-plum"}`}>{ok ? touchDir : "—"}</span>
-          </div>
+      <Card title="到期数字">
+        <Seg label="方向" value={cp} onChange={setCp} className="mb-3" options={[{ value: "call", label: "到期高于 K" }, { value: "put", label: "到期低于 K" }]} />
+        <Field label="行权价 K" value={K} onChange={setK} step={step} min={0} />
+        <div className="mt-3">
+          <Row k="价格" v={price(d)} tone="gold" />
+          <Row k="现值" v={worth(d)} />
+          <Row k="风险中性概率" hint={cp === "call" ? "Φ(d2)" : "Φ(−d2)"} v={fmtPct(probITM, 2)} />
         </div>
-        {ok ? (
-          <div className="mt-3">
-            <Row k="触碰概率 P_hit" hint="[0,T] 内连续监控·风险中性测度" v={fmtPct(pHit, 2)}
-              tone={pHit > 0.5 ? "neg" : undefined} />
-            <Row k="One-touch OT" hint={`触碰过 H → 到期付 1 ${conv.quote}`} v={`${fmt(ot, 4)} ${conv.quote}`} />
-            <Row k="No-touch NT" hint={`全程未触碰 → 到期付 1 ${conv.quote}`} v={`${fmt(nt, 4)} ${conv.quote}`} />
-            <Row k="自检:OT + NT = e^{−rd·T}" hint="互补性(两张合约拼成必付 1)" tone="gold"
-              v={`${fmt(ot, 4)} + ${fmt(nt, 4)} = ${fmt(ot + nt, 4)} ≈ ${fmt(df, 4)}`} />
-            <Row k={`名义换算 · OT 付 ${fmt(notional, 0)} ${conv.quote}`} hint="现值 = OT × 名义"
-              v={`${fmt(ot * notional, 0)} ${conv.quote}`} tone="pos" />
-          </div>
-        ) : (
-          <p className="mt-3 text-xs text-crimson">参数非法,请先修正。</p>
-        )}
+        <Note>只看到期那一刻;单一波动率没算 skew,实际用窄价差复制,价格会不同。</Note>
       </Card>
 
-      {ok && (
-        <Card title={`One-touch 价 vs 障碍 H(H ∈ S±5%,${N} 点·到期支付口径)`} className="lg:col-span-2">
-          <svg viewBox="0 0 640 224" className="w-full">
-            {/* 横向网格 + Y 轴刻度(0 → df) */}
-            {[0, 0.25, 0.5, 0.75, 1].map((f) => (
-              <g key={f}>
-                <line x1={PX0} x2={PX1} y1={Y(f * df)} y2={Y(f * df)} stroke="var(--color-line)" strokeWidth={0.7} strokeDasharray={f === 0 ? undefined : "3 4"} />
-                <text x={PX0 - 6} y={Y(f * df) + 3} textAnchor="end" fontSize={9} fill="var(--color-slate2)" fontFamily={mono}>
-                  {fmt(f * df, 3)}
-                </text>
-              </g>
-            ))}
-            {/* X 轴刻度 */}
-            {[hLo, S, hHi].map((h, i) => (
-              <text key={i} x={X(h)} y={PY1 + 14} textAnchor="middle" fontSize={9} fill="var(--color-slate2)" fontFamily={mono}>
-                {fmt(h, conv.spotPrecision)}
-              </text>
-            ))}
-            <text x={(PX0 + PX1) / 2} y={220} textAnchor="middle" fontSize={9} fill="var(--color-slate2)">障碍 H →</text>
-            {/* S 竖线:H→S 时 OT→df(必触碰) */}
-            <line x1={X(S)} x2={X(S)} y1={PY0} y2={PY1} stroke="var(--color-slate2)" strokeWidth={1} strokeDasharray="4 3" />
-            <text x={X(S)} y={PY0 - 6} textAnchor="middle" fontSize={9} fill="var(--color-slate2)" fontFamily={mono}>S 即期(OT→df)</text>
-            {/* one-touch 曲线 */}
-            <path d={path} fill="none" stroke="var(--color-steel)" strokeWidth={2} />
-            {/* 当前 H 标记 */}
-            {hInRange ? (
-              <g>
-                <line x1={X(H)} x2={X(H)} y1={PY0} y2={PY1} stroke="var(--color-gold)" strokeWidth={1.2} strokeDasharray="2 3" />
-                <circle cx={X(H)} cy={Y(ot)} r={4} fill="var(--color-gold)" />
-                <text x={Math.min(Math.max(X(H), PX0 + 46), PX1 - 46)} y={Y(ot) - 10} textAnchor="middle" fontSize={10} fill="var(--color-gold)" fontFamily={mono}>
-                  H={fmt(H, conv.spotPrecision)} · OT={fmt(ot, 4)}
-                </text>
-              </g>
-            ) : (
-              <text x={PX1 - 4} y={PY0 + 4} textAnchor="end" fontSize={9} fill="var(--color-crimson)">当前 H 超出 S±5% 视窗</text>
-            )}
-          </svg>
-        </Card>
-      )}
+      <Card title="单边触碰">
+        <Seg label="支付时点" value={timing} onChange={setTiming} className="mb-3" options={[{ value: "expiry", label: "到期付" }, { value: "hit", label: "触碰即付" }]} />
+        <Field label={`触碰价 H(${H < S ? "向下触碰" : H > S ? "向上触碰" : "已在触碰价"})`} value={H} onChange={setH} step={step} min={0} />
+        <div className="mt-3">
+          <Row k="触碰 One-touch" v={price(ot)} tone="gold" />
+          <Row k="现值" v={worth(ot)} />
+          <Row k="不触碰 No-touch" hint="到期付" v={price(nt)} />
+          <Row k="触碰概率" v={fmtPct(pHit, 2)} />
+          {timing === "hit" && <Row k="比到期付多" v={fmtSigned(((ot - otExp) / unit) * 1e4, 1) + " bp"} />}
+        </div>
+        <Note>[0, T] 内连续监控;支付时点先和对手确认,利率越高差别越大。</Note>
+      </Card>
 
-      <div className="lg:col-span-2">
-        <Note>
-          <span className="text-gold">口径提醒:</span>本工具触碰类均为<span className="text-cloud">到期支付口径(pay-at-expiry)</span>—— OT = e^{"{−rd·T}"}·P_hit,触碰后仍要等到期才收钱;若是<span className="text-cloud">触碰即付(pay-at-hit)</span>,赔付在首达时刻 τ 贴现 E[e^{"{−rd·τ}"}·1(τ≤T)],折现期更短,价格略高于本页数值,报价前务必与对手确认条款。
-          <span className="text-gold">对冲要点:</span>数字期权 = 无限窄的看涨价差极限,<span className="text-cloud">Digital = −∂C/∂K</span>,复制时对 K 求导会带出 <span className="text-cloud">−vega·(∂σ/∂K)</span> 一项 —— 行权价附近的 <span className="text-cloud">skew 斜率主导</span>数字期权的市场价,只用单一波动率的 GK 公式会系统性错价;临近到期且 S 贴着 K 时,数字的 delta/gamma 像 Dirac 尖峰一样<span className="text-crimson">爆炸</span>,现货对冲追不动,台子惯例是用行权价错开的 call spread 超复制(over-hedge)而非硬扛裸数字。触碰期权同理:P_hit 来自反射原理(含漂移 ν = rd−rf−σ²/2),障碍越贴近现价 OT 越贵、上限为 df。
-        </Note>
-      </div>
+      <Card title="双边不触碰">
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="下界 L" value={L} onChange={setL} step={step} min={0} />
+          <Field label="上界 U" value={U} onChange={setU} step={step} min={0} />
+        </div>
+        <div className="mt-3">
+          <Row k="价格" v={price(dnt)} tone="gold" />
+          <Row k="现值" v={worth(dnt)} />
+          <Row k="全程留在区间内" hint="概率" v={fmtPct(pStay, 2)} />
+          <Row k="赔率" hint="赔付 ÷ 权利金" v={dnt > 1e-6 * unit ? `${fmt(unit / dnt, 2)} 倍` : "—"} />
+        </div>
+        <Note>{outside ? "即期已在区间外,合约起始就作废。" : "区间内收租、出界归零,相当于卖波动率。"}</Note>
+      </Card>
+
+      <Card title={chart === "ot" ? "触碰价格随触碰价变化" : "双边不触碰随区间宽度变化"} className="lg:col-span-3"
+        actions={<Seg label="图表" value={chart} onChange={setChart} options={[{ value: "ot", label: "单边触碰" }, { value: "dnt", label: "双边不触碰" }]} />}>
+        {ok && (chart === "ot" ? (
+          <LineChart label="单边触碰价格随触碰价变化" series={[{ pts, color: "gold" }]} includeZero height={240}
+            marks={[{ x: S, label: `S ${fmt(S, prec)}`, color: "steel" }, { x: H, label: `H ${fmt(H, prec)}`, color: "crimson" }]}
+            dots={Math.abs(H / S - 1) <= reach ? [{ x: H, y: ot / unit, color: "gold", label: price(ot) }] : []}
+            xFmt={(x) => fmt(x, Math.min(prec, 3))} yFmt={(y) => fmtPct(y, 0)} />
+        ) : (
+          <LineChart label="双边不触碰价格随对称区间半宽变化" series={[{ pts, color: "gold" }]} includeZero height={240}
+            xFmt={(x) => `±${fmt(x * 100, 1)}%`} yFmt={(y) => fmtPct(y, 0)} xTitle="以即期为中心的区间半宽" />
+        ))}
+      </Card>
     </div>
   );
 }

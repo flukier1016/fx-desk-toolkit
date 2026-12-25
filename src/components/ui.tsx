@@ -1,68 +1,150 @@
-/** 共享 UI 原子 —— 所有工具页统一使用,保证观感一致 */
-import type { ReactNode } from "react";
+/** 共享 UI 原子:所有工具页统一使用,保证观感一致。数字格式在 lib/format.ts */
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { copyText } from "./clipboard";
 
-export function Card({ title, children, className = "" }: { title?: ReactNode; children: ReactNode; className?: string }) {
+export type Tone = "pos" | "neg" | "gold";
+const TONE: Record<Tone, string> = { pos: "text-forest", neg: "text-crimson", gold: "text-gold" };
+const INPUT = "w-full rounded-md border border-line bg-panel2 px-2 py-1.5 text-sm text-cloud focus:border-gold";
+
+export function Card({ title, actions, children, className = "" }: {
+  title?: ReactNode; actions?: ReactNode; children: ReactNode; className?: string;
+}) {
   return (
-    <div className={`rounded-xl border border-line bg-panel p-4 ${className}`}>
-      {title && <div className="mb-3 text-sm font-bold tracking-wide text-gold">{title}</div>}
+    <section className={`min-w-0 rounded-xl border border-line bg-panel p-4 ${className}`}>
+      {(title || actions) && (
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-bold tracking-wide text-gold">{title}</h2>
+          {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+        </div>
+      )}
       {children}
-    </div>
+    </section>
   );
 }
 
-export function Field({
-  label, value, onChange, step = "any", suffix, min, max,
-}: {
-  label: string; value: number; onChange: (v: number) => void;
-  step?: string; suffix?: string; min?: number; max?: number;
+export function Field({ label, value, onChange, step = "any", suffix, min, max, placeholder }: {
+  label: ReactNode; value: number; onChange: (v: number) => void;
+  step?: string; suffix?: ReactNode; min?: number; max?: number;
+  placeholder?: string; // 给了占位文字表示可以留空
 }) {
   return (
-    <label className="block">
+    <label className="block min-w-0">
       <span className="mb-1 block text-xs text-slate2">{label}</span>
-      <div className="flex items-center gap-1">
+      <span className="flex items-center gap-1">
         <input
-          type="number" value={Number.isFinite(value) ? value : ""} step={step} min={min} max={max}
-          onChange={(e) => onChange(parseFloat(e.target.value))}
-          className="w-full rounded-md border border-line bg-panel2 px-2 py-1.5 font-mono text-sm text-cloud outline-none focus:border-gold"
+          type="number" inputMode="decimal" value={Number.isFinite(value) ? value : ""} step={step} min={min} max={max} placeholder={placeholder}
+          onChange={(e) => onChange(parseFloat(e.target.value))} aria-invalid={!Number.isFinite(value) && !placeholder}
+          className={`${INPUT} min-w-0 font-mono placeholder:text-mute`}
         />
         {suffix && <span className="shrink-0 text-xs text-slate2">{suffix}</span>}
-      </div>
+      </span>
     </label>
   );
 }
 
-export function Select<T extends string>({
-  label, value, onChange, options,
-}: {
-  label: string; value: T; onChange: (v: T) => void; options: { value: T; label: string }[];
+export function DateField({ label, value, onChange }: { label: ReactNode; value: string; onChange: (v: string) => void }) {
+  return (
+    <label className="block min-w-0">
+      <span className="mb-1 block text-xs text-slate2">{label}</span>
+      <input type="date" value={value} onChange={(e) => onChange(e.target.value)} className={`${INPUT} font-mono`} />
+    </label>
+  );
+}
+
+export function Select<T extends string>({ label, value, onChange, options }: {
+  label: ReactNode; value: T; onChange: (v: T) => void; options: { value: T; label: string }[];
 }) {
   return (
-    <label className="block">
+    <label className="block min-w-0">
       <span className="mb-1 block text-xs text-slate2">{label}</span>
-      <select
-        value={value} onChange={(e) => onChange(e.target.value as T)}
-        className="w-full rounded-md border border-line bg-panel2 px-2 py-1.5 text-sm text-cloud outline-none focus:border-gold"
-      >
+      <select value={value} onChange={(e) => onChange(e.target.value as T)} className={INPUT}>
         {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
       </select>
     </label>
   );
 }
 
-export function Row({ k, v, hint, tone }: { k: ReactNode; v: ReactNode; hint?: string; tone?: "pos" | "neg" | "gold" }) {
-  const c = tone === "pos" ? "text-forest" : tone === "neg" ? "text-crimson" : tone === "gold" ? "text-gold" : "text-cloud";
+/** 分段开关:2 到 5 个互斥选项,当前项用 aria-pressed 告诉读屏软件 */
+export function Seg<T extends string>({ label, value, onChange, options, className = "" }: {
+  label: string; value: T; onChange: (v: T) => void;
+  options: { value: T; label: string; tone?: Tone }[]; className?: string;
+}) {
+  const on: Record<Tone, string> = {
+    gold: "border-gold bg-gold/15 text-gold", pos: "border-forest bg-forest/15 text-forest", neg: "border-crimson bg-crimson/15 text-crimson",
+  };
   return (
-    <div className="flex items-baseline justify-between border-b border-line/50 py-1.5 last:border-0">
-      <span className="text-xs text-slate2">{k}{hint && <span className="ml-1 opacity-60">{hint}</span>}</span>
-      <span className={`font-mono text-sm font-semibold ${c}`}>{v}</span>
+    <div role="group" aria-label={label} className={`flex flex-wrap gap-2 ${className}`}>
+      {options.map((o) => (
+        <button
+          key={o.value} type="button" aria-pressed={value === o.value} onClick={() => onChange(o.value)}
+          className={`flex-1 whitespace-nowrap rounded-md border px-3 py-1.5 text-sm font-semibold transition-colors ${
+            value === o.value ? on[o.tone ?? "gold"] : "border-line bg-panel2 text-slate2 hover:text-cloud"
+          }`}
+        >{o.label}</button>
+      ))}
+    </div>
+  );
+}
+
+export function Check({ checked, onChange, children }: { checked: boolean; onChange: (v: boolean) => void; children: ReactNode }) {
+  return (
+    <label className="flex cursor-pointer items-center gap-2 text-xs text-slate2">
+      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className="size-4 shrink-0 accent-gold" />
+      <span>{children}</span>
+    </label>
+  );
+}
+
+export function Btn({ onClick, disabled, title, danger, children }: {
+  onClick: () => void; disabled?: boolean; title?: string; danger?: boolean; children: ReactNode;
+}) {
+  return (
+    <button
+      type="button" onClick={onClick} disabled={disabled} title={title}
+      className={`rounded-md border border-line bg-panel2 px-2.5 py-1 text-xs text-slate2 transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
+        danger ? "enabled:hover:border-crimson enabled:hover:text-crimson" : "enabled:hover:border-gold enabled:hover:text-gold"
+      }`}
+    >{children}</button>
+  );
+}
+
+/** 按下后短暂显示结果的按钮(复制、写回…);action 返回 false 表示失败 */
+export function FlashBtn({ action, done = "✓ 已完成", failed = "未成功", disabled, title, children }: {
+  action: () => boolean | void | Promise<boolean>; done?: string; failed?: string; disabled?: boolean; title?: string; children: ReactNode;
+}) {
+  const [state, setState] = useState<"idle" | "ok" | "bad">("idle");
+  const timer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  const run = async () => {
+    const ok = (await action()) !== false;
+    setState(ok ? "ok" : "bad");
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => setState("idle"), 1800);
+  };
+  return <Btn onClick={run} disabled={disabled} title={title}><span aria-live="polite">{state === "ok" ? done : state === "bad" ? failed : children}</span></Btn>;
+}
+
+export const CopyBtn = ({ text, disabled, children }: { text: () => string; disabled?: boolean; children: ReactNode }) =>
+  <FlashBtn action={() => copyText(text())} done="✓ 已复制" failed="复制失败" disabled={disabled}>{children}</FlashBtn>;
+
+export function Row({ k, v, hint, tone }: { k: ReactNode; v: ReactNode; hint?: ReactNode; tone?: Tone }) {
+  return (
+    <div className="flex items-baseline justify-between gap-3 border-b border-line/50 py-1.5 last:border-0">
+      <span className="min-w-0 text-xs text-slate2">{k}{hint && <span className="ml-1.5 text-mute">{hint}</span>}</span>
+      <span className={`max-w-[65%] shrink-0 text-right font-mono text-sm font-semibold ${tone ? TONE[tone] : "text-cloud"}`}>{v}</span>
     </div>
   );
 }
 
 export function Note({ children }: { children: ReactNode }) {
-  return <p className="mt-3 rounded-md border border-line/60 bg-panel2/50 p-2.5 text-xs leading-relaxed text-slate2">{children}</p>;
+  return <p className="mt-3 text-xs leading-relaxed text-slate2">{children}</p>;
 }
 
-export const fmt = (x: number, d = 4) =>
-  !Number.isFinite(x) ? "—" : x.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
-export const fmtPct = (x: number, d = 3) => (!Number.isFinite(x) ? "—" : (x * 100).toFixed(d) + "%");
+export function Errors({ items }: { items: string[] }) {
+  if (items.length === 0) return null;
+  return (
+    <ul role="alert" className="mt-3 rounded-md border border-crimson/60 bg-crimson/10 p-2.5 text-xs leading-relaxed text-crimson">
+      {items.map((e) => <li key={e}>{e}</li>)}
+    </ul>
+  );
+}

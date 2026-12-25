@@ -1,6 +1,7 @@
-/** 考前速练卡 —— 点击翻面 / ←→ 切换 / 空格翻面 / 打乱 */
+/** 考前速练卡:翻面、标记记住、只练没记住的。← → 切换,空格翻面 */
 import { useCallback, useEffect, useState } from "react";
-import { Card, Note } from "../components/ui";
+import { Btn, Card, Check, Note } from "../components/ui";
+import { load, save } from "../state/store";
 
 type FlashCard = { tag: string; q: string; a: string };
 
@@ -9,7 +10,7 @@ const DECK: FlashCard[] = [
   {
     tag: "肌肉记忆",
     q: "∫₀ᵀ W dW = ?",
-    a: "½W_T² − ½T\nItô: d(W²) = 2W dW + dt —— 永远多半个二阶项",
+    a: "½W_T² − ½T\nItô: d(W²) = 2W dW + dt, 永远多半个二阶项",
   },
   {
     tag: "肌肉记忆",
@@ -29,7 +30,7 @@ const DECK: FlashCard[] = [
   {
     tag: "肌肉记忆",
     q: "障碍期权第一反应?",
-    a: "反射原理:\n障碍价 = 香草 − (B/S)^(2λ)·镜像香草\nknock-in + knock-out = 香草",
+    a: "反射原理:\n障碍价 = 香草 − (B/S)^(2λ−2)·镜像香草\n镜像 = 现价换成 B²/S, λ = (rd − rf + σ²/2)/σ²\nknock-in + knock-out = 香草",
   },
   // ── GK / Greeks ──
   {
@@ -75,7 +76,7 @@ const DECK: FlashCard[] = [
   {
     tag: "Greeks",
     q: "vanna 和 volga 各是什么? 对冲语言怎么说?",
-    a: "vanna = ∂Δ/∂σ = ∂vega/∂S —— RR 对冲的语言\n(spot 与 vol 联动的敞口, skew 风险)\nvolga = ∂vega/∂σ —— BF 对冲的语言\n(vol 的凸性敞口, smile 曲率风险)\ncall 与 put 的 volga 完全相同",
+    a: "vanna = ∂Δ/∂σ = ∂vega/∂S: RR 对冲的语言\n(spot 与 vol 联动的敞口, skew 风险)\nvolga = ∂vega/∂σ: BF 对冲的语言\n(vol 的凸性敞口, smile 曲率风险)\ncall 与 put 的 volga 完全相同",
   },
   // ── Smile ──
   {
@@ -112,7 +113,7 @@ const DECK: FlashCard[] = [
   {
     tag: "障碍",
     q: "BGK 离散观测障碍调整?",
-    a: "B_adj = B·e^(±0.5826·σ·√(T/m))\nup 障碍上移 (+), down 障碍下移 (−)\nm = 观测次数, 0.5826 = ζ(1/2)/√(2π) 取负",
+    a: "B_adj = B·e^(±0.5826·σ·√(T/m))\nup 障碍上移 (+), down 障碍下移 (−)\nm = 观测次数, 0.5826 = −ζ(1/2)/√(2π)",
   },
   {
     tag: "数字/触碰",
@@ -143,7 +144,7 @@ const DECK: FlashCard[] = [
   {
     tag: "CIP",
     q: "掉期点 (swap points) 怎么算?",
-    a: "掉期点 = (F − S) × 10000  (pips)\nUSDCNY 现状 rd < rf ⇒ F < S 贴水, 掉期点为负",
+    a: "掉期点 = (F − S) × 10000  (pips)\nrd < rf ⇒ F < S 贴水, 掉期点为负 (近年的 USDCNY)",
   },
   {
     tag: "CIP",
@@ -159,12 +160,12 @@ const DECK: FlashCard[] = [
   {
     tag: "市场结构",
     q: "人民币中间价何时、谁发布? 机制?",
-    a: "每交易日 9:15, 央行授权 CFETS 发布\n机制: 收盘价 + 一篮子货币汇率变化\n(+ 逆周期因子, 处于“工具箱”备用状态)",
+    a: "每交易日 9:15, 央行授权 CFETS 发布\n机制: 收盘汇率 + 一篮子货币汇率变化\n必要时加逆周期因子",
   },
   {
     tag: "市场结构",
-    q: "在岸 USDCNY 即期做市商是谁?",
-    a: "全是银行 (中外资银行均有)\n券商不做 CFETS 即期做市\n中金以场外衍生品一级交易商身份参与",
+    q: "在岸 USDCNY 即期市场里有谁?",
+    a: "做市商: 外汇局名单上的中外资银行, 每两年评估一次\n会员: 其他银行, 以及拿到结售汇试点资格的少数券商\n企业不进场, 通过银行代客结售汇",
   },
   {
     tag: "市场结构",
@@ -184,160 +185,80 @@ const DECK: FlashCard[] = [
   },
 ];
 
-function shuffledIndices(n: number): number[] {
-  const a = Array.from({ length: n }, (_, i) => i);
-  for (let i = a.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    const t = a[i];
-    a[i] = a[j];
-    a[j] = t;
-  }
+const KEY = "fx-quiz-known-v1";
+const parse = (r: unknown): string[] | null => (Array.isArray(r) ? r.filter((x): x is string => DECK.some((c) => c.q === x)) : null);
+
+function shuffled<T>(xs: T[]): T[] {
+  const a = [...xs];
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
   return a;
 }
 
-const TAG_COLOR: Record<string, string> = {
-  肌肉记忆: "text-gold border-gold/40",
-  GK: "text-steel border-steel/40",
-  Greeks: "text-steel border-steel/40",
-  Smile: "text-plum border-plum/40",
-  SABR: "text-plum border-plum/40",
-  隐含vol: "text-forest border-forest/40",
-  障碍: "text-crimson border-crimson/40",
-  "数字/触碰": "text-crimson border-crimson/40",
-  随机分析: "text-forest border-forest/40",
-  策略: "text-gold border-gold/40",
-  情景: "text-steel border-steel/40",
-  CIP: "text-forest border-forest/40",
-  市场结构: "text-cloud border-line",
-};
-
 export default function Flashcards() {
-  const n = DECK.length;
-  const [order, setOrder] = useState<number[]>(() => DECK.map((_, i) => i));
+  const [known, setKnown] = useState<string[]>(() => load(KEY, parse, [])); // 按题面记,改题序不会错位
+  const [onlyNew, setOnlyNew] = useState(false);
+  const [order, setOrder] = useState(DECK);
   const [idx, setIdx] = useState(0);
   const [flipped, setFlipped] = useState(false);
-  const [seen, setSeen] = useState<Set<number>>(() => new Set([0]));
+  useEffect(() => save(KEY, known), [known]);
 
-  const goto = useCallback(
-    (step: number) => {
-      setFlipped(false);
-      setIdx((i) => {
-        const ni = (i + step + n) % n;
-        setSeen((s) => {
-          const s2 = new Set(s);
-          s2.add(ni);
-          return s2;
-        });
-        return ni;
-      });
-    },
-    [n],
-  );
-  const next = useCallback(() => goto(1), [goto]);
-  const prev = useCallback(() => goto(-1), [goto]);
-  const flip = useCallback(() => setFlipped((f) => !f), []);
-  const shuffle = useCallback(() => {
-    setOrder(shuffledIndices(n));
-    setIdx(0);
-    setFlipped(false);
-    setSeen(new Set([0]));
-  }, [n]);
+  const cards = onlyNew ? order.filter((c) => !known.includes(c.q)) : order;
+  const at = Math.min(idx, Math.max(cards.length - 1, 0)), card = cards[at] as FlashCard | undefined;
+  const n = cards.length;
+
+  const go = useCallback((step: number) => { setFlipped(false); if (n) setIdx((at + step + n) % n); }, [at, n]);
+  const mark = (ok: boolean) => {
+    if (!card) return;
+    setKnown((k) => (ok ? [...new Set([...k, card.q])] : k.filter((q) => q !== card.q)));
+    // “只看没记住的”时,记住的这张会从列表里消失,下一张自动补到同一位置
+    if (ok && onlyNew) setFlipped(false); else go(1);
+  };
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "ArrowRight") {
-        e.preventDefault();
-        next();
-      } else if (e.key === "ArrowLeft") {
-        e.preventDefault();
-        prev();
-      } else if (e.key === " ") {
-        e.preventDefault();
-        flip();
+      if (e.altKey || e.ctrlKey || e.metaKey) return; // Alt+方向键是切换工具
+      if (e.target instanceof Element && e.target.closest("input, select, textarea, button, dialog, [role=region]")) {
+        if (e.key === " " || !(e.target instanceof HTMLButtonElement)) return; // 按钮上的空格交给按钮自己
       }
+      if (e.key === "ArrowRight") go(1);
+      else if (e.key === "ArrowLeft") go(-1);
+      else if (e.key === " ") setFlipped((f) => !f);
+      else return;
+      e.preventDefault();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [next, prev, flip]);
-
-  const card = DECK[order[idx] ?? 0] ?? DECK[0];
-  const tagCls = TAG_COLOR[card.tag] ?? "text-cloud border-line";
-  const progress = ((idx + 1) / n) * 100;
+  }, [go]);
 
   return (
-    <div className="grid gap-4">
-      <Card title="考前速练卡 Flashcards">
-        {/* 进度 */}
-        <div className="mb-3 flex items-center justify-between text-xs text-slate2">
-          <span>
-            第 <span className="font-mono font-semibold text-gold">{idx + 1}</span> / {n} 张
-            <span className="ml-2 opacity-60">已翻阅 {seen.size}</span>
-          </span>
-          <span className={`rounded-full border px-2 py-0.5 text-[11px] ${tagCls}`}>{card.tag}</span>
-        </div>
-        <div className="mb-4 h-1 w-full overflow-hidden rounded-full bg-panel2">
-          <div className="h-full rounded-full bg-gold transition-all duration-300" style={{ width: `${progress}%` }} />
-        </div>
+    <Card title="考前速练" actions={<Check checked={onlyNew} onChange={(v) => { setOnlyNew(v); setIdx(0); setFlipped(false); }}>只看没记住的</Check>}>
+      <div className="mb-2 flex items-center justify-between text-xs text-slate2">
+        <span>{n ? `第 ${at + 1} / ${n} 张` : "没有卡片"} · 已记住 {known.length} / {DECK.length}</span>
+        {card && <span className="rounded-full border border-line px-2 py-0.5 text-steel">{card.tag}</span>}
+      </div>
+      <div className="mb-4 h-1 overflow-hidden rounded-full bg-panel2" role="progressbar" aria-label="已记住的比例" aria-valuenow={known.length} aria-valuemax={DECK.length}>
+        <div className="h-full rounded-full bg-gold transition-[width]" style={{ width: `${(known.length / DECK.length) * 100}%` }} />
+      </div>
 
-        {/* 翻面卡片 */}
-        <div className="[perspective:1400px]" onClick={flip}>
-          <div
-            className={`relative min-h-72 w-full cursor-pointer transition-transform duration-500 [transform-style:preserve-3d] ${
-              flipped ? "[transform:rotateY(180deg)]" : ""
-            }`}
-          >
-            {/* 正面: 问题 */}
-            <div className="absolute inset-0 flex flex-col items-center justify-center rounded-xl border border-line bg-panel2 p-6 [backface-visibility:hidden]">
-              <div className="mb-3 text-[11px] tracking-widest text-slate2">问题 · QUESTION</div>
-              <div className="text-center text-xl font-bold leading-relaxed text-cloud md:text-2xl">{card.q}</div>
-              <div className="mt-5 text-[11px] text-slate2 opacity-70">点击或按空格翻面</div>
-            </div>
-            {/* 背面: 答案 */}
-            <div className="absolute inset-0 flex flex-col items-center justify-center rounded-xl border border-gold/40 bg-panel2 p-6 [backface-visibility:hidden] [transform:rotateY(180deg)]">
-              <div className="mb-3 text-[11px] tracking-widest text-gold">答案 · ANSWER</div>
-              <pre className="max-w-full overflow-x-auto whitespace-pre-wrap text-center font-mono text-sm leading-relaxed text-gold md:text-base">
-                {card.a}
-              </pre>
-            </div>
-          </div>
-        </div>
+      {card ? (
+        <button type="button" onClick={() => setFlipped(!flipped)} aria-live="polite"
+          className={`flex min-h-72 w-full flex-col items-center justify-center rounded-xl border bg-panel2 p-6 ${flipped ? "border-gold/60" : "border-line"}`}>
+          <span className={`mb-3 text-xs ${flipped ? "text-gold" : "text-slate2"}`}>{flipped ? "答案" : "问题"}</span>
+          {flipped
+            ? <span className="max-w-full whitespace-pre-wrap break-words text-center font-mono text-sm leading-relaxed text-cloud md:text-base">{card.a}</span>
+            : <span className="text-center text-xl font-bold leading-relaxed text-cloud md:text-2xl">{card.q}</span>}
+        </button>
+      ) : <p className="py-24 text-center text-sm text-forest">这一组全部记住了。</p>}
 
-        {/* 控制按钮 */}
-        <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
-          <button
-            onClick={prev}
-            className="rounded-md border border-line bg-panel2 px-4 py-1.5 text-sm text-cloud transition-colors hover:border-gold hover:text-gold"
-          >
-            ← 上一张
-          </button>
-          <button
-            onClick={flip}
-            className="rounded-md border border-gold/50 bg-panel2 px-4 py-1.5 text-sm text-gold transition-colors hover:bg-gold/10"
-          >
-            翻面 (空格)
-          </button>
-          <button
-            onClick={next}
-            className="rounded-md border border-line bg-panel2 px-4 py-1.5 text-sm text-cloud transition-colors hover:border-gold hover:text-gold"
-          >
-            下一张 →
-          </button>
-          <button
-            onClick={shuffle}
-            className="rounded-md border border-line bg-panel2 px-4 py-1.5 text-sm text-steel transition-colors hover:border-steel"
-          >
-            打乱 Shuffle
-          </button>
-        </div>
-
-        <Note>
-          键盘: ← 上一张 / → 下一张 / 空格 翻面。卡组 {n} 张, 覆盖五条肌肉记忆 + GK 公式 + Smile 报价 + SABR 三参数 +
-          vanna/volga (RR·BF 对冲语言) + 隐含 vol (Newton 反解 / vega 不可辨识) + 障碍 (BGK) + 数字/触碰 (digital 对称 /
-          OT+NT 互补) + CIP/carry + 随机分析 (反射原理 / Feynman-Kac) + 在岸市场结构 (CNY vs CNH / 中间价 / 做市商) +
-          策略可加性 + 情景矩阵。考前把
-          <span className="text-gold"> 肌肉记忆五条</span> 过到条件反射为止。
-        </Note>
-      </Card>
-    </div>
+      <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+        <Btn onClick={() => go(-1)} disabled={!n}>← 上一张</Btn>
+        <Btn onClick={() => setFlipped(!flipped)} disabled={!n}>翻面(空格)</Btn>
+        <Btn onClick={() => go(1)} disabled={!n}>下一张 →</Btn>
+        <Btn onClick={() => mark(true)} disabled={!n || !flipped}>记住了</Btn>
+        <Btn onClick={() => mark(false)} disabled={!n || !flipped}>还没记住</Btn>
+        <Btn onClick={() => { setOrder(shuffled(DECK)); setIdx(0); setFlipped(false); }}>打乱</Btn>
+      </div>
+      <Note>翻到答案后再标记;记住的进度存在本机。</Note>
+    </Card>
   );
 }

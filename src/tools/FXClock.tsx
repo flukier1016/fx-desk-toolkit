@@ -1,240 +1,131 @@
-/** 24 小时外汇时钟 —— 纯本地时间,无网络。北京时间大钟 + 全球 session 时间带 + 关键时点倒计时 */
-import { useEffect, useState } from "react";
+/** 外汇时钟:北京时间大钟、四地时段带、关键时点倒计时。时段换算在 lib/clock.ts(按各地时区,含夏令时与周末) */
+import { useEffect, useMemo, useState } from "react";
 import { Card, Note, Row } from "../components/ui";
-import { useMarket } from "../state/market";
+import { Sized } from "../components/chart";
+import { ink, type Color } from "../components/ink";
+import { layoutLabels } from "../lib/scale";
+import {
+  SESSIONS, KEY_TIMES, beijingDay, beijingHour, keyTimesOn, nextOccurrence, sessionBands, sessionState, type Span,
+} from "../lib/clock";
 
-/* ── 数据定义(北京时间,夏令时口径) ── */
-type Seg = { a: number; b: number };
-type Session = {
-  name: string; en: string; hours: string; color: string;
-  segs: Seg[]; open: number; close: number;
-};
-
-const SESSIONS: Session[] = [
-  { name: "悉尼", en: "SYD", hours: "5-14", color: "var(--color-plum)", segs: [{ a: 5, b: 14 }], open: 5, close: 14 },
-  { name: "东京", en: "TYO", hours: "8-15", color: "var(--color-forest)", segs: [{ a: 8, b: 15 }], open: 8, close: 15 },
-  { name: "伦敦", en: "LDN", hours: "15-24", color: "var(--color-steel)", segs: [{ a: 15, b: 24 }], open: 15, close: 24 },
-  // 纽约跨午夜:分两段画
-  { name: "纽约", en: "NYC", hours: "21-次日5", color: "var(--color-gold)", segs: [{ a: 21, b: 24 }, { a: 0, b: 5 }], open: 21, close: 5 },
-];
-
-const inSession = (s: Session, h: number) => s.segs.some((g) => h >= g.a && h < g.b);
-const countAt = (h: number) => SESSIONS.reduce((n, s) => n + (inSession(s, h) ? 1 : 0), 0);
-
-/** 所有 session 边界点,用于切分重叠区 */
-const BP = Array.from(new Set(SESSIONS.flatMap((s) => s.segs.flatMap((g) => [g.a, g.b])))).sort((x, y) => x - y);
-
-/** 某 session 内、有 ≥2 个 session 同时活跃的子区间(重叠区,画更亮) */
-function overlapSegs(s: Session): Seg[] {
-  const out: Seg[] = [];
-  for (const g of s.segs) {
-    const pts = [g.a, ...BP.filter((p) => p > g.a && p < g.b), g.b];
-    for (let k = 0; k + 1 < pts.length; k++) {
-      const a = pts[k], b = pts[k + 1];
-      if (countAt((a + b) / 2) >= 2) {
-        const last = out[out.length - 1];
-        if (last && last.b === a) last.b = b;
-        else out.push({ a, b });
-      }
-    }
-  }
-  return out;
-}
-const OVERLAYS = SESSIONS.map(overlapSegs);
-
-/* ── 关键时点(北京时间) ── */
-const MARKERS: { h: number; label: string; gold?: boolean; row: 0 | 1 }[] = [
-  { h: 9.25, label: "9:15 中间价", gold: true, row: 0 },
-  { h: 9.5, label: "9:30 在岸开盘", row: 1 },
-  { h: 16.5, label: "16:30 日盘收", row: 0 },
-  { h: 20.5, label: "20:30 美国数据", row: 1 },
-  { h: 23.5, label: "23:30 夜盘收", row: 0 },
-];
-const EVENTS = [
-  { min: 9 * 60 + 15, time: "09:15", label: "中间价公布" },
-  { min: 9 * 60 + 30, time: "09:30", label: "在岸日盘开盘" },
-  { min: 16 * 60 + 30, time: "16:30", label: "在岸日盘收盘" },
-  { min: 20 * 60 + 30, time: "20:30", label: "美国数据常见时点(夏令时)" },
-  { min: 23 * 60 + 30, time: "23:30", label: "在岸夜盘收盘" },
-];
-
-const CITIES = [
-  { name: "悉尼", tz: "Australia/Sydney" },
-  { name: "东京", tz: "Asia/Tokyo" },
-  { name: "伦敦", tz: "Europe/London" },
-  { name: "纽约", tz: "America/New_York" },
-];
-const TZ_FMT = new Map(CITIES.map((c) => [
-  c.tz,
-  new Intl.DateTimeFormat("en-GB", { timeZone: c.tz, hour: "2-digit", minute: "2-digit", hour12: false }),
-]));
+const COLOR: Record<string, Color> = { SYD: "plum", TYO: "forest", LDN: "steel", NYC: "gold" };
+const CITY_FMT = SESSIONS.map((s) => new Intl.DateTimeFormat("zh-CN", { timeZone: s.tz, weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }));
 
 const p2 = (n: number) => String(n).padStart(2, "0");
-const fmtDur = (sec: number) =>
-  `${p2(Math.floor(sec / 3600))}:${p2(Math.floor((sec % 3600) / 60))}:${p2(Math.floor(sec % 60))}`;
-const fmtHM = (hFloat: number) => {
-  const t = Math.round(hFloat * 60);
-  return `${Math.floor(t / 60)}h${p2(t % 60)}m`;
-};
-
-/* ── SVG 几何 ── */
-const PL = 70, PW = 870; // 左留白 / 绘图宽
-const X = (h: number) => PL + (h / 24) * PW;
+const hm = (h: number) => { const t = Math.round(h * 60); return `${p2(Math.floor(t / 60))}:${p2(t % 60)}`; };
+const weekdayOf = (day: number) => "日一二三四五六"[new Date(day).getUTCDay()];
+function countdown(ms: number): string {
+  const s = Math.floor(ms / 1000), d = Math.floor(s / 86400);
+  return `${d ? `${d} 天 ` : ""}${p2(Math.floor((s % 86400) / 3600))}:${p2(Math.floor((s % 3600) / 60))}:${p2(s % 60)}`;
+}
+const short = (ms: number) => { const m = Math.ceil(ms / 60_000); return `${m >= 1440 ? `${Math.floor(m / 1440)} 天 ` : ""}${Math.floor((m % 1440) / 60)} 小时 ${m % 60} 分`; };
 
 export default function FXClock() {
-  const { mkt } = useMarket();
-  const [now, setNow] = useState(() => new Date());
+  const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
-    const id = setInterval(() => setNow(new Date()), 1000);
-    return () => clearInterval(id); // 卸载时清理
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
   }, []);
 
-  // 北京时间 = UTC+8(中国无夏令时,直接位移后取 UTC 分量)
-  const bj = new Date(now.getTime() + 8 * 3600_000);
-  const H = bj.getUTCHours(), M = bj.getUTCMinutes(), S = bj.getUTCSeconds();
-  const hFrac = H + M / 60 + S / 3600;
-  const secOfDay = H * 3600 + M * 60 + S;
-  const dateStr = `${bj.getUTCFullYear()}-${p2(bj.getUTCMonth() + 1)}-${p2(bj.getUTCDate())} 星期${"日一二三四五六"[bj.getUTCDay()]}`;
-
-  // 下一个关键时点倒计时
-  const withRemain = EVENTS.map((e) => ({
-    ...e,
-    remain: ((e.min * 60 - secOfDay) % 86400 + 86400) % 86400 || 86400,
-  })).sort((a, b) => a.remain - b.remain);
-  const next = withRemain[0];
-
-  const activeCount = countAt(hFrac);
-  const nowX = X(hFrac);
+  const day = beijingDay(now), hour = beijingHour(now);
+  const bands = useMemo(() => SESSIONS.map((s) => ({ s, spans: sessionBands(s, day) })), [day]);
+  const marks = useMemo(() => keyTimesOn(day), [day]);
+  const states = SESSIONS.map((s) => sessionState(s, now));
+  const active = states.filter((x) => x.active).length;
+  const upcoming = KEY_TIMES.map((k) => ({ k, at: nextOccurrence(k, now) })).sort((a, b) => a.at - b.at);
+  const d = new Date(day);
 
   return (
     <div className="grid gap-4">
-      {/* ── 大数字时钟 ── */}
       <Card>
         <div className="text-center">
-          <div className="flex items-center justify-center gap-2">
-            <span className="rounded-full border border-gold/40 bg-gold/10 px-2.5 py-0.5 font-mono text-[11px] font-semibold tracking-wider text-gold">
-              {mkt.pair}
-            </span>
-            <span className="text-xs tracking-widest text-slate2">北京时间 BEIJING · UTC+8</span>
-          </div>
+          <div className="text-xs tracking-widest text-slate2">北京时间 UTC+8</div>
           <div className="mt-1 font-mono text-5xl font-bold tabular-nums tracking-wider text-gold md:text-6xl">
-            {p2(H)}:{p2(M)}:{p2(S)}
+            {hm(Math.floor(hour * 60) / 60)}:{p2(Math.floor(now / 1000) % 60)}
           </div>
-          <div className="mt-1 text-sm text-slate2">{dateStr}</div>
+          <div className="mt-1 text-sm text-slate2">{d.getUTCFullYear()}-{p2(d.getUTCMonth() + 1)}-{p2(d.getUTCDate())} 星期{weekdayOf(day)}</div>
         </div>
         <div className="mt-4 grid grid-cols-2 gap-2 md:grid-cols-4">
-          {CITIES.map((c) => (
-            <div key={c.tz} className="rounded-md border border-line/60 bg-panel2/50 px-2 py-1.5 text-center">
-              <div className="text-[10px] text-slate2">{c.name}当地</div>
-              <div className="font-mono text-sm font-semibold tabular-nums text-cloud">{TZ_FMT.get(c.tz)!.format(now)}</div>
+          {SESSIONS.map((s, i) => (
+            <div key={s.id} className="rounded-md border border-line/60 bg-panel2/50 px-2 py-1.5 text-center">
+              <div className="text-[11px] text-slate2">{s.name}</div>
+              <div className="font-mono text-sm font-semibold tabular-nums text-cloud">{CITY_FMT[i].format(now).replace(/^(周.)\s*/, "$1 ")}</div>
             </div>
           ))}
         </div>
       </Card>
 
-      {/* ── 24h 时间带 ── */}
-      <Card title="24 小时 Session 时间带(横轴=北京时间 · 夏令时口径)">
-        <svg viewBox="0 0 960 248" className="w-full" role="img" aria-label="24小时外汇session时间带">
-          {/* 3h 网格 + 底轴刻度 */}
-          {Array.from({ length: 9 }, (_, i) => i * 3).map((hh) => (
-            <g key={hh}>
-              <line x1={X(hh)} y1={32} x2={X(hh)} y2={208} stroke="var(--color-line)" strokeWidth={1} opacity={0.35} />
-              <line x1={X(hh)} y1={208} x2={X(hh)} y2={213} stroke="var(--color-slate2)" strokeWidth={1} />
-              <text x={X(hh)} y={225} textAnchor="middle" fontSize={9} fill="var(--color-slate2)">{hh}</text>
-            </g>
-          ))}
-          <line x1={PL} y1={208} x2={PL + PW} y2={208} stroke="var(--color-line)" strokeWidth={1} />
-
-          {/* 四个 session 条(重叠区叠加更亮一层) */}
-          {SESSIONS.map((s, i) => {
-            const y = 40 + i * 40;
-            return (
-              <g key={s.en}>
-                <text x={62} y={y + 11} textAnchor="end" fontSize={11} fill="var(--color-cloud)">{s.name}</text>
-                <text x={62} y={y + 22} textAnchor="end" fontSize={9} fill="var(--color-slate2)">{s.hours}</text>
-                {s.segs.map((g, j) => (
-                  <rect key={j} x={X(g.a)} y={y} width={X(g.b) - X(g.a)} height={24} rx={4} fill={s.color} opacity={0.38} />
-                ))}
-                {OVERLAYS[i].map((g, j) => (
-                  <rect key={`o${j}`} x={X(g.a)} y={y} width={X(g.b) - X(g.a)} height={24} rx={4} fill={s.color} opacity={0.5} />
-                ))}
-              </g>
-            );
-          })}
-
-          {/* 关键时点竖线 + 标签(双行错开) */}
-          {MARKERS.map((m) => (
-            <g key={m.label}>
-              <line
-                x1={X(m.h)} y1={32} x2={X(m.h)} y2={208}
-                stroke={m.gold ? "var(--color-gold)" : "var(--color-slate2)"}
-                strokeWidth={m.gold ? 1.5 : 1} strokeDasharray={m.gold ? undefined : "3 3"}
-              />
-              <text
-                x={Math.min(X(m.h), 898)} y={m.row === 0 ? 12 : 26} textAnchor="middle"
-                fontSize={10} fill={m.gold ? "var(--color-gold)" : "var(--color-cloud)"}
-                fontWeight={m.gold ? 700 : 400}
-              >{m.label}</text>
-            </g>
-          ))}
-
-          {/* 红色"现在"竖线,随时间移动 */}
-          <polygon points={`${nowX - 5},24 ${nowX + 5},24 ${nowX},32`} fill="var(--color-crimson)" />
-          <line x1={nowX} y1={32} x2={nowX} y2={213} stroke="var(--color-crimson)" strokeWidth={2} />
-          <text
-            x={Math.max(PL + 32, Math.min(nowX, 900))} y={241} textAnchor="middle"
-            fontSize={11} fontWeight={700} fill="var(--color-crimson)"
-          >现在 {p2(H)}:{p2(M)}</text>
-        </svg>
+      <Card title="今天的交易时段(横轴为北京时间)">
+        <Sized>{(w) => <Bands w={w} bands={bands} marks={marks} hour={hour} />}</Sized>
+        {bands.every((b) => b.spans.length === 0) && <p className="text-center text-xs text-slate2">周末休市,四地都没有时段。</p>}
       </Card>
 
       <div className="grid gap-4 md:grid-cols-2">
-        {/* ── 下一个关键时点 ── */}
-        <Card title="下一个关键时点 · 倒计时">
-          <div className="py-2 text-center">
-            <div className="text-xs text-slate2">{next.time} · {next.label}</div>
-            <div className="mt-1 font-mono text-4xl font-bold tabular-nums text-gold">{fmtDur(next.remain)}</div>
+        <Card title="关键时点倒计时">
+          <div className="pb-2 text-center">
+            <div className="text-xs text-slate2">下一个:{upcoming[0].k.label}</div>
+            <div className="mt-1 font-mono text-4xl font-bold tabular-nums text-gold">{countdown(upcoming[0].at - now)}</div>
           </div>
-          <div className="mt-2">
-            {withRemain.map((e, i) => (
-              <Row
-                key={e.time} k={`${e.time} ${e.label}`}
-                v={fmtDur(e.remain)} tone={i === 0 ? "gold" : undefined}
-              />
-            ))}
-          </div>
-        </Card>
-
-        {/* ── 当前活跃 session ── */}
-        <Card title="当前活跃 Session">
-          <Row
-            k="同时活跃数" v={`${activeCount} 个`}
-            tone={activeCount >= 2 ? "gold" : undefined}
-            hint={activeCount >= 2 ? "(重叠时段,流动性更好)" : undefined}
-          />
-          {SESSIONS.map((s) => {
-            const on = inSession(s, hFrac);
-            const until = on ? (s.close - hFrac + 24) % 24 : (s.open - hFrac + 24) % 24;
-            return (
-              <Row
-                key={s.en}
-                k={
-                  <span className="inline-flex items-center gap-1.5">
-                    <span className="inline-block h-2 w-2 rounded-full" style={{ background: s.color, opacity: on ? 1 : 0.3 }} />
-                    {s.name} {s.en} <span className="opacity-60">{s.hours}</span>
-                  </span>
-                }
-                v={on ? `进行中 · ${fmtHM(until)}后收` : `${fmtHM(until)}后开`}
-                tone={on ? "pos" : undefined}
-              />
-            );
+          {upcoming.map(({ k, at }, i) => {
+            const dd = beijingDay(at);
+            return <Row key={k.id} k={k.label} hint={`${dd === day ? "" : `周${weekdayOf(dd)} `}${hm(beijingHour(at))}`} v={countdown(at - now)} tone={i === 0 ? "gold" : undefined} />;
           })}
         </Card>
+        <Card title="谁在交易">
+          <Row k="同时开市" v={`${active} 个`} tone={active >= 2 ? "gold" : undefined} hint={active >= 2 ? "重叠时段,流动性通常更好" : active === 0 ? "全球休市或交接空档" : undefined} />
+          {states.map(({ session: s, active: on, until }) => (
+            <Row
+              key={s.id} tone={on ? "pos" : undefined} v={on ? `开市 · ${short(until)}后收` : `${short(until)}后开`}
+              k={<span className="inline-flex items-center gap-1.5"><span className="inline-block size-2 rounded-full" style={{ background: ink(COLOR[s.id]), opacity: on ? 1 : 0.35 }} />{s.name}</span>}
+              hint={`当地 ${hm(s.open / 60)}–${hm(s.close / 60)}`}
+            />
+          ))}
+          <Note>时段按各地当地时间换算,夏令时自动切换;周末已剔除,各国节假日没有剔除。</Note>
+        </Card>
       </div>
-
-      <Note>
-        时段为<b>夏令时口径</b>(3月中旬–11月初):伦敦≈北京 15-24、纽约≈21-次日 5。11 月切换回冬令时后,伦敦/纽约时段按北京时间各<b>推后 1 小时</b>(伦敦 16-次日 1、纽约 22-次日 6),次年 3 月再切回;悉尼为南半球,方向相反。9:15 中间价、9:30/16:30/23:30 在岸盘口为固定北京时间,不受影响。以交易台实际日历为准。
-      </Note>
     </div>
+  );
+}
+
+function Bands({ w, bands, marks, hour }: {
+  w: number; bands: { s: (typeof SESSIONS)[number]; spans: Span[] }[]; marks: ReturnType<typeof keyTimesOn>; hour: number;
+}) {
+  const L = 40, R = 8, FS = 11, X = (h: number) => L + (h / 24) * (w - L - R);
+  // 窄屏只标人民币时点,其余在倒计时表里
+  const shown = marks.filter((m) => w > 700 || m.key.group === "cny");
+  const tags = layoutLabels(shown.map((m) => ({ x: X(m.hour), text: `${hm(m.hour)} ${m.key.label}` })), FS, L, w - R);
+  const top = 12 + (shown.length ? (Math.max(...tags.map((t) => t.row)) + 1) * 15 : 0);
+  const step = w < 520 ? 6 : 3, bottom = top + SESSIONS.length * 32;
+  const overlap = (h: number) => bands.filter((b) => b.spans.some((x) => h >= x.from && h < x.to)).length >= 2;
+  const cuts = [...new Set([0, 24, ...bands.flatMap((b) => b.spans.flatMap((x) => [x.from, x.to]))])].sort((a, b) => a - b);
+  return (
+    <svg width={w} height={bottom + 38} role="img" aria-label="四地交易时段与关键时点,按北京时间排列" className="block font-mono" fontSize={FS}>
+      {cuts.slice(1).map((c, i) => overlap((c + cuts[i]) / 2) && <rect key={c} x={X(cuts[i])} y={top} width={X(c) - X(cuts[i])} height={bottom - top} fill={ink("gold")} opacity={0.09} />)}
+      {Array.from({ length: 24 / step + 1 }, (_, i) => i * step).map((h) => (
+        <g key={h}>
+          <line x1={X(h)} x2={X(h)} y1={top} y2={bottom + 4} stroke={ink("slate2")} strokeOpacity={0.2} />
+          <text x={X(h)} y={bottom + 17} textAnchor="middle" fill={ink("slate2")}>{h}</text>
+        </g>
+      ))}
+      {bands.map(({ s, spans }, i) => (
+        <g key={s.id}>
+          <text x={L - 8} y={top + i * 32 + 20} textAnchor="end" fill={ink("cloud")} className="font-sans">{s.name}</text>
+          {spans.map((x) => (
+            <g key={x.from}>
+              <rect x={X(x.from)} y={top + i * 32 + 5} width={X(x.to) - X(x.from)} height={22} rx={4} fill={ink(COLOR[s.id])} opacity={hour >= x.from && hour < x.to ? 0.85 : 0.45} />
+              {X(x.to) - X(x.from) > 88 && <text x={(X(x.from) + X(x.to)) / 2} y={top + i * 32 + 20} textAnchor="middle" fill="var(--color-ink)" fontWeight={600}>{hm(x.from)}-{hm(x.to)}</text>}
+            </g>
+          ))}
+        </g>
+      ))}
+      {shown.map((m, i) => (
+        <g key={m.key.id}>
+          <line x1={X(m.hour)} x2={X(m.hour)} y1={top - 3} y2={bottom} stroke={ink(m.key.group === "cny" ? "gold" : "slate2")} strokeDasharray="3 3" />
+          <text x={tags[i].cx} y={top - 7 - tags[i].row * 15} textAnchor="middle" fill={ink(m.key.group === "cny" ? "gold" : "slate2")} className="font-sans">{hm(m.hour)} {m.key.label}</text>
+        </g>
+      ))}
+      <line x1={X(hour)} x2={X(hour)} y1={top - 3} y2={bottom + 4} stroke={ink("crimson")} strokeWidth={2} />
+      <text x={Math.max(L + 28, Math.min(w - R - 28, X(hour)))} y={bottom + 33} textAnchor="middle" fill={ink("crimson")} fontWeight={700} className="font-sans">现在 {hm(Math.floor(hour * 60) / 60)}</text>
+    </svg>
   );
 }

@@ -3,6 +3,7 @@
  *  与《完整版》§13 一致。曲线插值:单调三次 Hermite(Fritsch–Carlson),x 轴=看涨等价 delta。
  */
 import { atmStrike, dnsKind, strikeFromDelta, type DeltaConv } from "./gk";
+import type { AtmConv } from "./conventions";
 
 export interface SmileQuotes {
   atm: number; rr25: number; bf25: number;
@@ -55,16 +56,16 @@ export function pchip(xs: number[], ys: number[]): (x: number) => number {
 
 export interface SmileStrikeRow { label: string; delta: string; sigma: number; strike: number; }
 
-/** 把五个锚点映射到行权价:翼用各自 σ 反解 K;ATM 用零 delta 跨式,且口径跟着 delta 约定走
- *  (PA 约定下 K = F·e^{−σ²T/2},在远期下方;误用 pips 版时 USDJPY 1Y 的 ATM 会偏一两日元) */
+/** 把五个锚点映射到行权价:翼用各自 σ 反解 K;ATM 按货币对惯例取远期平值或零 delta 跨式,后者的口径跟着
+ *  delta 约定走(PA 约定下 K = F·e^{−σ²T/2},在远期下方;误用 pips 版时 USDJPY 1Y 的 ATM 会偏一两日元) */
 export function smileStrikes(
-  q: SmileQuotes, S: number, rd: number, rf: number, T: number, conv: DeltaConv = "spot",
+  q: SmileQuotes, S: number, rd: number, rf: number, T: number, conv: DeltaConv = "spot", atm: AtmConv = "dns",
 ): SmileStrikeRow[] {
   const nodes = smileNodes(q);
   return nodes.map((nd) => {
     let K: number;
     if (nd.label === "ATM") {
-      K = atmStrike(dnsKind(conv), S, rd, rf, nd.sigma, T);
+      K = atmStrike(atm === "atmf" ? "atmf" : dnsKind(conv), S, rd, rf, nd.sigma, T);
     } else {
       const cp = nd.label.endsWith("C") ? "call" : "put";
       const del = nd.label.startsWith("10") ? 0.10 : 0.25;

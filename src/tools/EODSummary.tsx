@@ -1,221 +1,63 @@
-/** 当日小结生成器 —— 发给带教的每日小结(《作战指南》模板),草稿自动存 localStorage */
-import { useEffect, useRef, useState } from "react";
-import { Card, Note } from "../components/ui";
-import { useMarket } from "../state/market";
+/** 当日小结:填五栏,自动排成可直接发送的文本;草稿存在本机 */
+import { useState } from "react";
+import { Btn, Card, CopyBtn, DateField, Note } from "../components/ui";
+import { useMarket } from "../state/useMarket";
+import { isRecord, load, save } from "../state/store";
 import { pairConv } from "../lib/conventions";
+import { toIso, today } from "../lib/dates";
+import { fmt } from "../lib/format";
 
-type Draft = {
-  date: string; // YYYY-MM-DD
-  done: string;
-  observe: string;
-  output: string;
-  plan: string;
-  ask: string;
+const KEY = "eod-draft";
+const SECTIONS = [
+  { k: "done", label: "今日完成", hint: "例:跟早盘 USDCNY 中间价点评;整理掉期点数据表" },
+  { k: "observe", label: "盘面观察", hint: "例:中间价比模型强 xx pips,午后掉期点走阔,原因是…" },
+  { k: "output", label: "产出", hint: "例:更新远期点监控表;波动率曲面快照脚本 v0.2" },
+  { k: "plan", label: "明日计划", hint: "例:盯早盘中间价;补 CNH 掉期曲线历史数据" },
+  { k: "ask", label: "请教", hint: "例:境内外掉期点倒挂时,平价套利的上限怎么估?" },
+] as const;
+type Key = (typeof SECTIONS)[number]["k"];
+type Draft = { date: string } & Record<Key, string>;
+
+const empty = (): Draft => ({ date: toIso(today()), done: "", observe: "", output: "", plan: "", ask: "" });
+const parse = (r: unknown): Draft | null => {
+  if (!isRecord(r)) return null;
+  const d = empty();
+  for (const k of Object.keys(d) as (keyof Draft)[]) if (typeof r[k] === "string") d[k] = r[k] as string;
+  return d.date ? d : { ...d, date: toIso(today()) };
 };
-
-const LS_KEY = "eod-draft";
-
-function todayStr(): string {
-  const d = new Date();
-  const mm = String(d.getMonth() + 1).padStart(2, "0");
-  const dd = String(d.getDate()).padStart(2, "0");
-  return `${d.getFullYear()}-${mm}-${dd}`;
-}
-
-function emptyDraft(): Draft {
-  return { date: todayStr(), done: "", observe: "", output: "", plan: "", ask: "" };
-}
-
-function loadDraft(): Draft {
-  const base = emptyDraft();
-  try {
-    const raw = localStorage.getItem(LS_KEY);
-    if (!raw) return base;
-    const p = JSON.parse(raw) as Partial<Draft>;
-    const s = (v: unknown): string => (typeof v === "string" ? v : "");
-    return {
-      date: s(p.date) || base.date,
-      done: s(p.done),
-      observe: s(p.observe),
-      output: s(p.output),
-      plan: s(p.plan),
-      ask: s(p.ask),
-    };
-  } catch {
-    return base;
-  }
-}
-
-function buildText(d: Draft, mktTag: string): string {
-  const parts = d.date.split("-");
-  const md = parts.length === 3 ? `${parts[1]}/${parts[2]}` : d.date;
-  const lines: string[] = [`【当日小结·${md}】(${mktTag})`];
-  const sec = (tag: string, body: string) => {
-    const t = body.trim();
-    if (t) lines.push(`■ ${tag}:${t}`);
-  };
-  sec("今日完成", d.done);
-  sec("盘面观察", d.observe);
-  sec("产出", d.output);
-  sec("明日计划", d.plan);
-  sec("请教", d.ask);
-  return lines.join("\n");
-}
-
-function TArea({
-  label, value, onChange, rows = 3, placeholder, optional,
-}: {
-  label: string; value: string; onChange: (v: string) => void;
-  rows?: number; placeholder?: string; optional?: boolean;
-}) {
-  return (
-    <label className="block">
-      <span className="mb-1 block text-xs text-slate2">
-        {label}
-        {optional && <span className="ml-1 opacity-60">(可空)</span>}
-      </span>
-      <textarea
-        value={value}
-        rows={rows}
-        placeholder={placeholder}
-        onChange={(e) => onChange(e.target.value)}
-        className="w-full resize-y rounded-md border border-line bg-panel2 px-2 py-1.5 text-sm leading-relaxed text-cloud outline-none placeholder:text-slate2/40 focus:border-gold"
-      />
-    </label>
-  );
-}
 
 export default function EODSummary() {
   const { mkt } = useMarket();
-  const [draft, setDraft] = useState<Draft>(loadDraft);
-  const [copied, setCopied] = useState(false);
-  const timer = useRef<number | null>(null);
+  const [draft, setDraft] = useState<Draft>(() => load(KEY, parse, empty()));
+  const update = (d: Draft) => { setDraft(d); save(KEY, d); };
 
-  useEffect(() => {
-    return () => {
-      if (timer.current !== null) window.clearTimeout(timer.current);
-    };
-  }, []);
-
-  const set = <K extends keyof Draft>(k: K, v: Draft[K]) => {
-    const next = { ...draft, [k]: v };
-    setDraft(next);
-    try {
-      localStorage.setItem(LS_KEY, JSON.stringify(next));
-    } catch {
-      /* localStorage 不可用时静默降级 */
-    }
-  };
-
-  const clearAll = () => {
-    setDraft(emptyDraft());
-    setCopied(false);
-    try {
-      localStorage.removeItem(LS_KEY);
-    } catch {
-      /* 同上 */
-    }
-  };
-
-  // 头部行情标签:即期取全局 mkt.S,按该货币对报价精度格式化,如 "USDCNY 7.2000"
-  const mktTag = `${mkt.pair} ${mkt.S.toFixed(pairConv(mkt.pair).spotPrecision)}`;
-  const text = buildText(draft, mktTag);
-  const hasBody = text.includes("\n"); // 除标题外至少有一段
-
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied(true);
-      if (timer.current !== null) window.clearTimeout(timer.current);
-      timer.current = window.setTimeout(() => setCopied(false), 2000);
-    } catch {
-      /* 剪贴板权限被拒时不打断用户,可手动全选预览复制 */
-    }
-  };
+  const filled = SECTIONS.filter((s) => draft[s.k].trim());
+  const text = [
+    `【当日小结·${draft.date.slice(5).replace("-", "/")}】(${mkt.pair} ${fmt(mkt.S, pairConv(mkt.pair).spotPrecision)})`,
+    ...filled.map((s) => `■ ${s.label}:${draft[s.k].trim()}`),
+  ].join("\n");
 
   return (
     <div className="grid gap-4 md:grid-cols-2">
-      <Card title="填写 · 当日小结">
+      <Card title="填写">
         <div className="grid gap-3">
-          <label className="block">
-            <span className="mb-1 block text-xs text-slate2">日期(默认今天)</span>
-            <input
-              type="date"
-              value={draft.date}
-              onChange={(e) => set("date", e.target.value)}
-              className="w-full rounded-md border border-line bg-panel2 px-2 py-1.5 font-mono text-sm text-cloud outline-none focus:border-gold"
-            />
-          </label>
-          <TArea
-            label="今日完成"
-            value={draft.done}
-            onChange={(v) => set("done", v)}
-            placeholder="例:跟完早盘 USDCNY 中间价点评;整理掉期点数据表…"
-          />
-          <TArea
-            label="盘面观察 / 学到"
-            value={draft.observe}
-            onChange={(v) => set("observe", v)}
-            placeholder="例:今日中间价偏强 vs 模型 xx pips,午后掉期点走阔,带教解释为…"
-          />
-          <TArea
-            label="数据 / 工具产出"
-            value={draft.output}
-            onChange={(v) => set("output", v)}
-            placeholder="例:更新了远期点监控表;写了 vol 曲面快照脚本 v0.2…"
-          />
-          <TArea
-            label="明日计划"
-            value={draft.plan}
-            onChange={(v) => set("plan", v)}
-            placeholder="例:盯明早中间价定价;继续补 CNH 掉期曲线历史数据…"
-          />
-          <TArea
-            label="待请教问题"
-            value={draft.ask}
-            onChange={(v) => set("ask", v)}
-            optional
-            placeholder="例:境内外掉期点倒挂时 desk 的平价套利上限怎么估?"
-          />
+          <DateField label="日期" value={draft.date} onChange={(date) => update({ ...draft, date })} />
+          {SECTIONS.map((s) => (
+            <label key={s.k} className="block">
+              <span className="mb-1 block text-xs text-slate2">{s.label}</span>
+              <textarea value={draft[s.k]} rows={3} placeholder={s.hint} onChange={(e) => update({ ...draft, [s.k]: e.target.value })}
+                className="w-full resize-y rounded-md border border-line bg-panel2 px-2 py-1.5 text-sm leading-relaxed text-cloud placeholder:text-mute focus:border-gold" />
+            </label>
+          ))}
         </div>
-        <Note>
-          草稿自动保存在本机(localStorage),关页不丢;"清空"会同时删除草稿。
-        </Note>
       </Card>
 
-      <Card title="实时预览 · 发送文本">
-        <div className="mb-3 flex items-center gap-2">
-          <button
-            type="button"
-            onClick={copy}
-            className={`rounded-md border px-3 py-1.5 text-sm font-semibold transition-colors ${
-              copied
-                ? "border-forest bg-forest/10 text-forest"
-                : "border-gold text-gold hover:bg-gold/10"
-            }`}
-          >
-            {copied ? "√ 已复制" : "复制到剪贴板"}
-          </button>
-          <button
-            type="button"
-            onClick={clearAll}
-            className="rounded-md border border-line px-3 py-1.5 text-sm text-slate2 transition-colors hover:border-crimson hover:text-crimson"
-          >
-            清空
-          </button>
-          <span className="ml-auto font-mono text-xs text-slate2">{text.length} 字符</span>
-        </div>
-        <pre className="min-h-[16rem] whitespace-pre-wrap break-words rounded-md border border-line bg-panel2 p-3 font-mono text-sm leading-relaxed text-cloud">
-          {text}
-        </pre>
-        {!hasBody && (
-          <p className="mt-2 text-xs text-slate2/70">各栏均为空——空段会自动省略,填写左侧表单后此处实时生成。</p>
-        )}
-        <Note>
-          节奏呼应《作战指南》:小结建议<span className="text-gold">下班前</span>发给带教;
-          若当天来不及,最晚<span className="text-gold">次日 8:45 前</span>补发,并顺带附上当日晨会要点,
-          让带教看到你已进入盘前状态。
-        </Note>
+      <Card title={`预览(${text.length} 字)`} className="self-start" actions={<>
+        <CopyBtn text={() => text} disabled={!filled.length}>复制</CopyBtn>
+        <Btn danger disabled={!filled.length} onClick={() => { if (window.confirm("清空今天的草稿?清空后无法恢复。")) update(empty()); }}>清空</Btn>
+      </>}>
+        <pre className="min-h-64 whitespace-pre-wrap break-words rounded-md border border-line bg-panel2 p-3 font-sans text-sm leading-relaxed text-cloud">{text}</pre>
+        <Note>空着的栏目不会出现在正文里;草稿自动存在本机,关掉页面也还在。</Note>
       </Card>
     </div>
   );

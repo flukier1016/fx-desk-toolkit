@@ -118,7 +118,7 @@ const DECK: FlashCard[] = [
   {
     tag: "数字/触碰",
     q: "Cash digital 对称关系: C_dig + P_dig = ?",
-    a: "C_dig + P_dig = e^(−rd·T)\n(付 1 本币, 到期 S>K 或 S≤K 必有一边付)\ncash digital call = e^(−rd·T)·Φ(d2) = −∂C_vanilla/∂K",
+    a: "C_dig + P_dig = e^(−rd·T)\n(付 1 本币, 到期 S>K 或 S≤K 必有一边付)\ncash digital call = −dC/dK = e^(−rd·T)·Φ(d2) − vega·∂σ/∂K\n没有微笑时只剩第一项",
   },
   {
     tag: "数字/触碰",
@@ -144,7 +144,7 @@ const DECK: FlashCard[] = [
   {
     tag: "CIP",
     q: "掉期点 (swap points) 怎么算?",
-    a: "掉期点 = (F − S) × 10000  (pips)\nrd < rf ⇒ F < S 贴水, 掉期点为负 (近年的 USDCNY)",
+    a: "掉期点 = (F − S) × 10000  (pips; 日元 × 100)\nrd < rf ⇒ F < S 贴水, 掉期点为负 (近年的 USDCNY)",
   },
   {
     tag: "CIP",

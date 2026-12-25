@@ -105,7 +105,7 @@ export default function BarrierPricer() {
         <Row k="Delta 即期" v={fmtPct(r?.g.delta ?? NaN, 2)} />
         <Row k="Gamma" hint={`S 动 1%,delta 变 ${fmtPct(r ? r.g.gamma * S * 0.01 : NaN, 2)}`} v={px(r?.g.gamma, 4)} />
         <Row k="Vega" hint="每 1% 波动率" v={px(r?.g.vegaPct)} />
-        {obs && <Row k="修正后障碍" hint={`平移 ${fmtSigned(r ? (r.adj - B) * conv.pipFactor : NaN, 1)} pips`} v={px(r?.adj, prec + 1)} />}
+        {mon === "discrete" && <Row k="修正后障碍" hint={`平移 ${fmtSigned(r ? (r.adj - B) * conv.pipFactor : NaN, 1)} pips`} v={px(r?.adj, prec + 1)} />}
         <Row k="敲入 + 敲出" hint="应等于香草" v={`${px(r?.ki)} + ${px(r?.ko)}`} tone={r && Math.abs(r.ki + r.ko - r.vanilla) < 1e-9 * S ? "pos" : r ? "neg" : undefined} />
         <Note>价格用 vanna-volga 计入微笑,是近似价;希腊字母按 ATM 波动率算。</Note>
         {r?.capped && <Note><b className="text-crimson">微笑修正越过了无套利边界,价格停在边界上,只作参考。</b></Note>}

@@ -9,6 +9,9 @@ export const fmtSigned = (x: number, d = 0): string => {
 };
 const unsignZero = (s: string) => (/^-0(\.0+)?$/.test(s) ? s.slice(1) : s);
 
+/** 要几位小数才不丢数,至少 lo 位、至多 3 位:0.5 → 1,0.25 → 2,0.125 → 3 */
+export const decimals = (x: number, lo = 1): number => { let d = lo; while (d < 3 && Math.abs(x * 10 ** d - Math.round(x * 10 ** d)) > 1e-6) d++; return d; };
+
 /** 复制到 Excel 用的纯数字:无千分位,坏数留空 */
 export const plain = (x: number, d: number): string => (Number.isFinite(x) ? unsignZero(x.toFixed(d)) : "");
 export const toTsv = (rows: (string | number)[][]): string => rows.map((r) => r.join("\t")).join("\n");

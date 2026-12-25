@@ -6,10 +6,10 @@ import { useMarket, usePairParam } from "../state/useMarket";
 import { isRecord, load, num, oneOf, save } from "../state/store";
 import { pairConv } from "../lib/conventions";
 import { marketErrors } from "../lib/marketState";
-import { fmt, fmtPct, fmtSigned, plain, toTsv } from "../lib/format";
+import { decimals, fmt, fmtPct, fmtSigned, plain, toTsv } from "../lib/format";
 import { Btn, Card, CopyBtn, Errors, Field, Note, Scroll, Seg, Select } from "../components/ui";
 
-const KEY = "fx-scenario-ladder-v1";
+const KEY = "fx-scenario-ladder-v2", KEY_V1 = "fx-scenario-ladder-v1";
 const METRICS: { value: Metric; label: string; d: number }[] = [
   { value: "pnl", label: "损益", d: 0 }, { value: "price", label: "价格", d: 5 }, { value: "deltaSpot", label: "Delta 即期", d: 4 },
   { value: "gamma", label: "Gamma", d: 4 }, { value: "vegaPct", label: "Vega(每 1% 波动率)", d: 5 }, { value: "thetaDay", label: "Theta(每日历日)", d: 6 },
@@ -21,8 +21,10 @@ const DEFAULTS: Saved = { cp: "call", metric: "pnl", spotStepPct: 0.5, spotN: 9,
 const parse = (r: unknown): Saved | null => isRecord(r) ? {
   cp: oneOf(r.cp, ["call", "put"]) ?? DEFAULTS.cp, metric: oneOf(r.metric, IDS) ?? DEFAULTS.metric,
   spotStepPct: num(r.spotStepPct) ?? DEFAULTS.spotStepPct, spotN: num(r.spotN) ?? DEFAULTS.spotN,
-  volStepPts: r.volStepPts === 1 ? null : num(r.volStepPts), volN: num(r.volN) ?? DEFAULTS.volN,
+  volStepPts: num(r.volStepPts), volN: num(r.volN) ?? DEFAULTS.volN,
 } : null;
+/** v1 总把默认的 1 存进去,分不出是不是自己填的,一律当没填 */
+const parseV1 = (r: unknown): Saved | null => { const x = parse(r); return x && { ...x, volStepPts: x.volStepPts === 1 ? null : x.volStepPts }; };
 
 const half = (n: number, max: number) => Math.min(max, Math.max(1, Math.floor(n / 2)));
 
@@ -31,7 +33,7 @@ export default function ScenarioLadder() {
   const { S, rd, rf, sigma, T, notional } = mkt;
   const c = pairConv(mkt.pair), prec = c.spotPrecision;
 
-  const [s, setS] = useState<Saved>(() => load(KEY, parse, DEFAULTS));
+  const [s, setS] = useState<Saved>(() => load(KEY, parse, load(KEY_V1, parseV1, DEFAULTS)));
   const set = (patch: Partial<Saved>) => setS((x) => ({ ...x, ...patch }));
   useEffect(() => save(KEY, s), [s]);
   const [K, setK] = usePairParam("ladder.K", (m) => m.S);
@@ -55,7 +57,7 @@ export default function ScenarioLadder() {
   }, [ok, hs, hv, volStep, s, S, K, rd, rf, sigma, T, notional]);
 
   const def = METRICS.find((m) => m.value === s.metric)!;
-  const vd = [sigma * 100, volStep].every((x) => Math.abs(x * 10 - Math.round(x * 10)) < 1e-6) ? 1 : 2; // σ 那一列的小数位
+  const vd = Math.max(decimals(sigma * 100), decimals(volStep)), sd = decimals(s.spotStepPct); // σ 那一列、即期那一行的小数位
   const show = (v: number) => (s.metric === "pnl" ? fmtSigned(v, def.d) : fmt(v, def.d));
   const heat = (v: number) => {
     if (s.metric !== "pnl" || !grid || !(grid.max > 0) || v === 0) return undefined;
@@ -63,7 +65,7 @@ export default function ScenarioLadder() {
   };
   const tsv = () => toTsv([
     ["σ\\S", ...grid!.spot.map((d) => plain(S * (1 + d), prec))],
-    ...grid!.cells.map((row, i) => [`${plain((sigma + grid!.vol[i]) * 100, 2)}%`, ...row.map((x) => plain(pick(x, s.metric), def.d))]),
+    ...grid!.cells.map((row, i) => [`${plain((sigma + grid!.vol[i]) * 100, vd)}%`, ...row.map((x) => plain(pick(x, s.metric), def.d))]),
   ]);
 
   return (
@@ -93,7 +95,7 @@ export default function ScenarioLadder() {
                   <th scope="col" className="sticky left-0 bg-panel px-2 py-1 text-left font-normal text-slate2">σ \ S</th>
                   {grid.spot.map((d) => (
                     <th key={d} scope="col" className={`px-2 py-1 font-normal ${d === 0 ? "text-gold" : "text-slate2"}`}>
-                      <div>{fmt(S * (1 + d), prec)}</div><div className="text-[11px] text-mute">{fmtSigned(d * 100, 1)}%</div>
+                      <div>{fmt(S * (1 + d), prec)}</div><div className="text-[11px] text-mute">{fmtSigned(d * 100, sd)}%</div>
                     </th>
                   ))}
                 </tr>

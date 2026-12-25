@@ -4,7 +4,7 @@ import { PAIRS, defaultDelta } from "./conventions";
 import { calibrateSabr } from "./sabr";
 import { smileStrikes } from "./smile";
 import { fwd } from "./gk";
-import { fmt, fmtPct, fmtSigned, plain } from "./format";
+import { decimals, fmt, fmtPct, fmtSigned, plain } from "./format";
 
 describe("市场参数的读回与导入", () => {
   it("往返:导出再导入完全一致", () => {
@@ -82,6 +82,7 @@ describe("切换货币对", () => {
 });
 
 describe("数字显示", () => {
+  it("小数位:够用就好,至多 3 位", () => expect([decimals(0.5), decimals(1), decimals(0.25), decimals(0.05), decimals(0.125), decimals(1 / 3), decimals(0.5, 2), decimals(5.5), decimals(0.1 + 0.2)]).toEqual([1, 1, 2, 2, 3, 3, 2, 1, 1]));
   it("坏数显示为 —,舍入到零的负数不带负号", () => {
     for (const x of [NaN, Infinity, -Infinity]) { expect(fmt(x)).toBe("—"); expect(fmtPct(x)).toBe("—"); expect(fmtSigned(x)).toBe("—"); expect(plain(x, 2)).toBe(""); }
     expect(fmt(-1e-9, 4)).toBe("0.0000"); expect(fmtPct(-1e-9, 2)).toBe("0.00%"); expect(plain(-1e-9, 2)).toBe("0.00");

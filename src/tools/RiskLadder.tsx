@@ -12,7 +12,7 @@ import { useOtherTab } from "../state/useStored";
 import { eventMap, KEY as TERM_KEY, loadVolTerm, pillars, quoted, validEvents, workday } from "../state/volterm";
 import { pairConv } from "../lib/conventions";
 import { marketErrors, PRICING } from "../lib/marketState";
-import { fmt, fmtPct, fmtSigned, plain, toTsv } from "../lib/format";
+import { decimals, fmt, fmtPct, fmtSigned, plain, toTsv } from "../lib/format";
 import { Card, CopyBtn, Errors, Field, Note, Seg, Select, Table } from "../components/ui";
 import { Legend, LineChart } from "../components/chart";
 
@@ -78,7 +78,7 @@ export default function RiskLadder() {
     ...pil.map((r, i) => [r.label, nodes[i] ? toIso(nodes[i].day) : "", nodes[i] ? plain(nodes[i].vol * 100, 3) : "", r.n, ...(nodes[i] ? [plain(r.vega, 0), plain(r.weighted, 0)] : ["", ""]), plain(r.gamma, 0), plain(r.theta, 0)]),
     ["合计", "", "", sumOf("n"), ...(["vega", "weighted", "gamma", "theta"] as const).map((k) => plain(sumOf(k), 0))]]);
   const tsvSpot = () => toTsv([["即期", "变动%", `损益(${c.quote})`, `对冲后损益(${c.quote})`, `Delta(${c.base})`, `对冲(${c.base})`, `Gamma(${c.base})`, `Vega(${c.quote})`, `Theta(${c.quote})`],
-    ...spot.map((r) => [plain(r.S, prec), plain(r.shock * 100, 2), ...[r.pnl, r.hedged, r.delta, hedge(r), r.gamma, r.vega, r.theta].map((x) => plain(x, 0))])]);
+    ...spot.map((r) => [plain(r.S, prec), plain(r.shock * 100, decimals(s.stepPct, 2)), ...[r.pnl, r.hedged, r.delta, hedge(r), r.gamma, r.vega, r.theta].map((x) => plain(x, 0))])]);
 
   return (
     <div className="grid gap-4">
@@ -111,7 +111,7 @@ export default function RiskLadder() {
         <Card title="按即期重估" actions={<CopyBtn text={tsvSpot}>复制到 Excel</CopyBtn>}>
           <Table label="即期阶梯" className="min-w-[52rem]" head={["即期", "变动", `损益 ${c.quote}`, "对冲后损益", `Delta ${c.base}`, `对冲 ${c.base}`, `Gamma ${c.base}`, `Vega ${c.quote}`, `Theta ${c.quote}`]}
             rows={spot.map((r) => { const h = hedge(r); return { key: String(r.shock), strong: r.shock === 0, cells: [
-              fmt(r.S, prec), `${fmtSigned(r.shock * 100, 2)}%`, <Num key="p" v={r.pnl} />, <Num key="h" v={r.hedged} />, <Num key="d" v={r.delta} />, Math.abs(h) < 0.5 ? "—" : `${h > 0 ? "买" : "卖"} ${fmt(Math.abs(h), 0)}`,
+              fmt(r.S, prec), `${fmtSigned(r.shock * 100, decimals(s.stepPct, 2))}%`, <Num key="p" v={r.pnl} />, <Num key="h" v={r.hedged} />, <Num key="d" v={r.delta} />, Math.abs(h) < 0.5 ? "—" : `${h > 0 ? "买" : "卖"} ${fmt(Math.abs(h), 0)}`,
               <Num key="g" v={r.gamma} />, <Num key="v" v={r.vega} />, <Num key="t" v={r.theta} />] }; })} />
           <Note>“对冲后损益”是先按现价对冲掉现有 delta、途中不再调整的结果;“对冲 {c.base}”是走到这一格时要买卖多少才能回到现在的 delta。</Note>
         </Card>

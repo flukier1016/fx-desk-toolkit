@@ -118,7 +118,7 @@ export default function PositionBook() {
 
         <Card title="按到期分桶">
           <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="到期分桶,可横向滚动">
-            <table className="w-full min-w-[34rem] text-right font-mono text-xs">
+            <table aria-label="到期分桶" className="w-full min-w-[34rem] text-right font-mono text-xs">
               <thead><tr className="border-b border-line text-slate2">
                 <th scope="col" className="py-1.5 text-left font-normal">剩余期限</th><th scope="col" className="font-normal">笔数</th>
                 {COLS.slice(1).map((x) => <th key={x.k} scope="col" className="pl-3 font-normal">{x.label}</th>)}
@@ -152,7 +152,7 @@ export default function PositionBook() {
         <p role="status" className="text-xs text-gold">{msg}</p>
         {book.length === 0 ? <p className="py-8 text-center text-xs text-slate2">还没有头寸,在上面记一笔就会出现在这里。</p> : (
           <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="头寸明细,可横向滚动">
-            <table className="w-full min-w-[60rem] text-right font-mono text-xs">
+            <table aria-label="头寸明细" className="w-full min-w-[60rem] text-right font-mono text-xs">
               <thead><tr className="border-b border-line text-slate2">
                 {["货币对", "方向", "类型"].map((h) => <th key={h} scope="col" className="py-2 pr-3 text-left font-normal">{h}</th>)}
                 {["行权价", "到期日", "成交 σ", "名义", ...COLS.map((x) => x.label)].map((h) => <th key={h} scope="col" className="pl-3 font-normal">{h}</th>)}

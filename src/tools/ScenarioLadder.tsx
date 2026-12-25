@@ -86,7 +86,7 @@ export default function ScenarioLadder() {
         actions={<><Select label={<span className="sr-only">指标</span>} value={s.metric} onChange={(metric) => set({ metric })} options={METRICS} /><CopyBtn text={tsv} disabled={!grid}>复制到 Excel</CopyBtn></>}>
         {grid && (
           <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="情景矩阵,可横向滚动">
-            <table className="w-full border-collapse text-right font-mono text-xs">
+            <table aria-label="情景矩阵" className="w-full border-collapse text-right font-mono text-xs">
               <thead>
                 <tr>
                   <th scope="col" className="sticky left-0 bg-panel px-2 py-1 text-left font-normal text-slate2">σ \ S</th>

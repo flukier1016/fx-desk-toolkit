@@ -98,8 +98,8 @@ export default function SmileBuilder() {
       </Card>
 
       <Card title="锚点行权价" className="md:col-span-2">
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[22rem] text-right text-sm">
+        <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="锚点行权价,可横向滚动">
+          <table aria-label="锚点行权价" className="w-full min-w-[22rem] text-right text-sm">
             <thead>
               <tr className="border-b border-line text-xs text-slate2">
                 {["锚点", "行权价 K", "距远期", "锚点 σ", "SABR σ", "差(bp)"].map((h, i) => <th key={h} scope="col" className={`py-1.5 font-normal ${i ? "pl-3" : "text-left"}`}>{h}</th>)}

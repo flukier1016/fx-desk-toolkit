@@ -160,7 +160,7 @@ export function Table({ label, head, rows, className = "min-w-[34rem]" }: {
   const align = (i: number) => (i ? "pl-3" : "whitespace-nowrap text-left");
   return (
     <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={`${label},可横向滚动`}>
-      <table className={`w-full text-right font-mono text-xs ${className}`}>
+      <table aria-label={label} className={`w-full text-right font-mono text-xs ${className}`}>
         <thead><tr className="border-b border-line text-slate2">{head.map((h, i) => <th key={i} scope="col" className={`py-1.5 font-normal ${align(i)}`}>{h}</th>)}</tr></thead>
         <tbody>
           {rows.map((r) => (

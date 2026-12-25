@@ -147,7 +147,8 @@ export default function App() {
                     <optgroup key={g} label={g}>{tools.filter((t) => t.grp === g).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</optgroup>
                   ))}
                 </select>
-                <h1 aria-live="polite" className="hidden text-sm font-semibold text-cloud lg:block">{active.name} <span className="font-normal text-mute">{active.en}</span></h1>
+                {/* 窄屏上由下拉框显示当前工具,标题留给读屏软件 */}
+                <h1 aria-live="polite" className="sr-only text-sm font-semibold text-cloud lg:not-sr-only">{active.name} <span className="font-normal text-mute">{active.en}</span></h1>
                 <span className="hidden shrink-0 text-xs text-mute lg:inline">Alt + ← / → 切换工具</span>
               </div>
               <ToolBoundary key={active.id}><active.C /></ToolBoundary>

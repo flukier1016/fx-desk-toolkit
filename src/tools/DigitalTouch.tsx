@@ -9,7 +9,7 @@ import { vannaVolga, type VvPrice } from "../lib/vannavolga";
 import { pairSmile } from "../lib/surface";
 import type { CP } from "../lib/gk";
 import { fmt, fmtPct, fmtSigned } from "../lib/format";
-import { Card, Errors, Field, Note, Row, Seg, SmileNote } from "../components/ui";
+import { Card, Errors, Field, Note, Row, Seg, SmileNote, VvNote } from "../components/ui";
 import { Legend, LineChart } from "../components/chart";
 
 const at = (k: number) => (m: { pair: string; S: number }) => +(m.S * k).toFixed(pairConv(m.pair).spotPrecision);
@@ -70,7 +70,6 @@ export default function DigitalTouch() {
   }, [ok, vv, chart, S, rd, rf, sigma, T, timing, ccy, reach, unit]);
   const lines = curves && { series: [{ pts: curves.price, color: "gold" as const, label: vv ? "计入微笑" : "" }, ...(vv ? [{ pts: curves.flat, color: "steel" as const, dash: true, label: "TV" }] : [])] };
   const tvRow = (flat: number) => <Row k="理论价 TV" hint="只用 ATM 波动率" v={price(flat)} />;
-  const capped = (x: { capped: boolean }) => x.capped && <Note><b className="text-crimson">微笑修正越过了无套利边界,价格停在边界上,只作参考。</b></Note>;
 
   return (
     <div className="grid gap-4 lg:grid-cols-3">
@@ -81,6 +80,7 @@ export default function DigitalTouch() {
         </div>
         <Errors items={errs} />
         {ok && <SmileNote smile={smile} />}
+        <VvNote vv={vv} />
       </Card>
 
       <Card title="到期数字">
@@ -106,7 +106,7 @@ export default function DigitalTouch() {
           <Row k="触碰概率" v={fmtPct(pHit, 2)} />
           {timing === "hit" && <Row k="比到期付多" v={fmtSigned(((ot.price - touch("expiry").price) / unit) * 1e4, 1) + " bp"} />}
         </div>
-        {capped(ot)}
+        <VvNote capped={ot.capped} />
         <Note>[0, T] 内连续监控;支付时点先和对手确认,利率越高差别越大。</Note>
       </Card>
 
@@ -122,7 +122,7 @@ export default function DigitalTouch() {
           <Row k="全程留在区间内" hint="概率" v={fmtPct(pStay, 2)} />
           <Row k="赔率" hint="赔付 ÷ 权利金" v={dnt.price > 1e-6 * unit ? `${fmt(unit / dnt.price, 2)} 倍` : "—"} />
         </div>
-        {capped(dnt)}
+        <VvNote capped={dnt.capped} />
         <Note>{outside ? "即期已在区间外,合约起始就作废。" : "区间内收租、出界归零,相当于卖波动率。"}</Note>
       </Card>
 

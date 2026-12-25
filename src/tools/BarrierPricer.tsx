@@ -9,7 +9,7 @@ import { gkPrice, type CP } from "../lib/gk";
 import { pairSmile } from "../lib/surface";
 import { vannaVolga } from "../lib/vannavolga";
 import { fmt, fmtPct, fmtSigned } from "../lib/format";
-import { Card, Errors, Field, Note, Row, Seg, SmileNote, Table } from "../components/ui";
+import { Card, Errors, Field, Note, Row, Seg, SmileNote, Table, VvNote } from "../components/ui";
 import { Legend, LineChart } from "../components/chart";
 
 type Mon = "continuous" | "discrete";
@@ -57,7 +57,7 @@ export default function BarrierPricer() {
     const c = { S, K, B, rd, rf, sigma, T, rebate }, vv = smile && vannaVolga({ S, rd, rf, sigma, T, smile });
     const g = barrierGreeks(cp, ud, io, c, obs), bare = (x: InOut) => vv?.barrier(cp, ud, x, { K, B }, obs).price ?? barrierPrice(cp, ud, x, { ...c, rebate: 0 }, obs);
     return {
-      g, ...(vv?.barrier(cp, ud, io, { K, B, rebate }, obs) ?? { flat: g.price, price: g.price, weight: NaN, capped: false }),
+      g, vv, ...(vv?.barrier(cp, ud, io, { K, B, rebate }, obs) ?? { flat: g.price, price: g.price, weight: NaN, capped: false }),
       vanilla: gkPrice(cp, { ...c, sigma: smile ? smile.vol(K) : sigma }), ki: bare("in"), ko: bare("out"),
       hedge: vv?.barrierHedge(cp, ud, io, { K, B, rebate }, obs) ?? [], adj: obs ? bgkAdjustedBarrier(B, S, sigma, T, obs) : B,
     };
@@ -108,7 +108,7 @@ export default function BarrierPricer() {
         {mon === "discrete" && <Row k="修正后障碍" hint={`平移 ${fmtSigned(r ? (r.adj - B) * conv.pipFactor : NaN, 1)} pips`} v={px(r?.adj, prec + 1)} />}
         <Row k="敲入 + 敲出" hint="应等于香草" v={`${px(r?.ki)} + ${px(r?.ko)}`} tone={r && Math.abs(r.ki + r.ko - r.vanilla) < 1e-9 * S ? "pos" : r ? "neg" : undefined} />
         <Note>价格用 vanna-volga 计入微笑,是近似价;希腊字母按 ATM 波动率算。</Note>
-        {r?.capped && <Note><b className="text-crimson">微笑修正越过了无套利边界,价格停在边界上,只作参考。</b></Note>}
+        <VvNote vv={r?.vv} capped={r?.capped} />
         {ok && <SmileNote smile={smile} />}
         {tight && <p role="status" className="mt-3 text-xs text-crimson">障碍离现价不到 1.5 个观察间隔的标准差,BGK 近似在这里不可靠。</p>}
       </Card>

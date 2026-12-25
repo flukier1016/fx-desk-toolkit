@@ -4,10 +4,11 @@
  *  到期支付是欧式的,直接按微笑定价;后一部分用 vanna-volga 估:拿 25Δ 看跌、ATM、25Δ 看涨三只香草,在 ATM 波动率上配平它的
  *  vega、vanna、volga,这三只香草按市场波动率比按 ATM 波动率贵多少,它就跟着贵多少。碰到障碍对冲就拆掉,所以修正再乘全程没碰到的概率。
  *  普通敲出(障碍在虚值一侧)的结果与 QuantLib 的 VannaVolgaBarrierEngine 相同;教科书写法是整张合约都用 vanna-volga 估,
- *  反向敲出的误差更大。与两个完整模型的对比见 vannavolga.test.ts。
+ *  反向敲出的误差更大。远期背着障碍走时另打折扣,见 keep。与两个完整模型的对比见 vannavolga.test.ts。
  *
- *  这是交易台常用的近似,不是模型价:各家的权重取法不同,微笑越陡、障碍越近越不准。
- *  不变量:微笑全平 → 修正为零;敲入 + 敲出 = 微笑上的香草;触碰 + 不触碰 = 贴现因子;障碍远去 → 微笑上的欧式价;贴近障碍 → 敲出归零。
+ *  这是交易台常用的近似,不是模型价:各家的权重取法不同,微笑越陡、障碍越近、利差比波动率大得越多,越不准。
+ *  不变量:微笑全平 → 修正为零;敲入 + 敲出 = 微笑上的香草;触碰 + 不触碰 = 贴现因子;障碍远去 → 微笑上的欧式价;贴近障碍 → 敲出归零;
+ *  障碍越远触碰越便宜;双边不触碰 ≥ 两个单边之和 − 贴现因子。
  */
 import { d12, gk, gkPrice, type CP } from "./gk";
 import { barrierPrice, bgkAdjustedBarrier, type BarrierCtx, type InOut, type UpDown } from "./barrier";
@@ -42,6 +43,7 @@ function payoffAtExpiry(b: Book, cp: CP, ud: UpDown, K: number, B: number): numb
 
 export function vannaVolga({ S, rd, rf, sigma, T, smile }: VvMkt) {
   const v = sigma * Math.sqrt(T), df = Math.exp(-rd * T), full = (ccy: PayCcy) => (ccy === "dom" ? df : S * Math.exp(-rf * T));
+  const carry = ((rd - rf) * T) / v; // 远期离现价几个标准差,正数是在上方
   const flatBook = (s: number, sig: number): Book => ({
     van: (cp, K) => gkPrice(cp, { S: s, K, rd, rf, sigma: sig, T }),
     dig: (cp, K, ccy) => (ccy === "dom" ? cashDigital : assetDigital)(cp, { S: s, K, rd, rf, sigma: sig, T }),
@@ -71,11 +73,14 @@ export function vannaVolga({ S, rd, rf, sigma, T, smile }: VvMkt) {
     });
   };
 
+  /** vanna-volga 那一部分留几成。远期背着障碍走时,碰不碰主要在开头 T/carry² 这段时间里决定,之后就没有敞口了;
+   *  三只香草的敞口却一直留到到期,全额照搬会修过头:利差大时连方向都会反,障碍更远的触碰反而更贵 */
+  const keep = (up: boolean) => (up === carry < 0 ? 1 / (1 + carry * carry) : 1);
   /** ko:单一波动率的敲出价;end:它的到期支付;near:即期离障碍的距离 */
-  const correct = (ko: Flat, end: (b: Book, sig: number) => number, weight: number, near: number) => {
+  const correct = (ko: Flat, end: (b: Book, sig: number) => number, weight: number, near: number, part: number) => {
     const flat = ko(S, sigma), european = end(smileBook, sigma);
     const cost = match((s, sig) => end(flatBook(s, sig), sig) - ko(s, sig), near).reduce((a, q, i) => a + q * legs[i].rich, 0);
-    return { flat, weight, european, raw: flat + weight * (european - end(flatBook(S, sigma), sigma) - cost) };
+    return { flat, weight, european, raw: flat + weight * (european - end(flatBook(S, sigma), sigma) - part * cost) };
   };
   /** 敲出类合约不会是负数,也不会比它的到期支付更贵;slack:越过多少算不可靠 */
   const settle = ({ flat, weight, european, raw }: ReturnType<typeof correct>, slack: number, shift = 0): VvPrice => {
@@ -88,20 +93,22 @@ export function vannaVolga({ S, rd, rf, sigma, T, smile }: VvMkt) {
   const noTouchVv = (H: number, ccy: PayCcy = "dom"): VvPrice => {
     const cp: CP = H < S ? "call" : "put"; // 到期落在触碰价的安全一侧
     if (H === S) return dead;
-    return settle(correct((s, sig) => noTouch(s, H, rd, rf, sig, T, ccy), (b) => b.dig(cp, H, ccy), noTouch(S, H, rd, rf, sigma, T) / df, Math.abs(H - S)), 0.01 * unit(ccy));
+    return settle(correct((s, sig) => noTouch(s, H, rd, rf, sig, T, ccy), (b) => b.dig(cp, H, ccy), noTouch(S, H, rd, rf, sigma, T) / df, Math.abs(H - S), keep(H > S)), 0.01 * unit(ccy));
   };
   /** 单边触碰。触碰即付的按理论价的比例放大:两种付法只差一段利息 */
   const oneTouchVv = (H: number, timing: PayTiming = "expiry", ccy: PayCcy = "dom"): VvPrice => {
-    const n = noTouchVv(H, ccy), flat = oneTouch(S, H, rd, rf, sigma, T, timing, ccy), base = full(ccy) - n.flat;
-    return { ...n, flat, price: (full(ccy) - n.price) * (timing === "hit" && base > 0 ? flat / base : 1) };
+    const n = noTouchVv(H, ccy), [flat, late] = [timing, "expiry" as const].map((t) => oneTouch(S, H, rd, rf, sigma, T, t, ccy));
+    return { ...n, flat, price: (full(ccy) - n.price) * (late > 0 ? flat / late : 1) };
   };
-  /** 双边不触碰,到期付 1 单位 */
+  /** 双边不触碰,到期付 1 单位。再夹在两个单边不触碰给出的上下限之间:不比任何一个贵,也不低于两个之和减去贴现因子 */
   const doubleNoTouchVv = (L: number, U: number, ccy: PayCcy = "dom"): VvPrice => {
     if (S <= L || S >= U) return dead;
-    return settle(correct(
+    const x = settle(correct(
       (s, sig) => doubleNoTouch(s, L, U, rd, rf, sig, T, ccy), (b) => b.dig("call", L, ccy) - b.dig("call", U, ccy),
-      doubleNoTouch(S, L, U, rd, rf, sigma, T) / df, Math.min(S - L, U - S),
+      doubleNoTouch(S, L, U, rd, rf, sigma, T) / df, Math.min(S - L, U - S), 1,
     ), 0.01 * unit(ccy));
+    const [a, b] = [L, U].map((H) => noTouchVv(H, ccy)), price = Math.min(Math.max(x.price, a.price + b.price - full(ccy)), a.price, b.price);
+    return { ...x, price, capped: x.capped || (price !== x.price && (a.capped || b.capped)) };
   };
 
   /** 离散监控的障碍平移随波动率变,方向只看初始现价;差分时不能让它随 s 换边 */
@@ -111,13 +118,13 @@ export function vannaVolga({ S, rd, rf, sigma, T, smile }: VvMkt) {
     const flat = barrierPrice(cp, ud, io, { S, K, B, rd, rf, sigma, T, rebate }, obs);
     if (ud === "down" ? S <= B : S >= B) return { flat, price: io === "in" ? smileBook.van(cp, K) : rebate, weight: 0, capped: false }; // 已经触碰
     const at = shifted(B, obs), Be = at(sigma), weight = noTouch(S, Be, rd, rf, sigma, T) / df;
-    const bare = (x: CP) => correct((s, sig) => barrierPrice(x, ud, "out", { S: s, K, B: at(sig), rd, rf, sigma: sig, T }), (b, sig) => payoffAtExpiry(b, x, ud, K, at(sig)), weight, Math.abs(Be - S));
+    const bare = (x: CP) => correct((s, sig) => barrierPrice(x, ud, "out", { S: s, K, B: at(sig), rd, rf, sigma: sig, T }), (b, sig) => payoffAtExpiry(b, x, ud, K, at(sig)), weight, Math.abs(Be - S), keep(ud === "up"));
     // 敲出看涨 − 敲出看跌 = 不触碰(付外币) − K·不触碰(付本币)。有一边越过边界时,两边挪同样多,这个关系才不会断
     const x = bare(cp), y = bare(cp === "call" ? "put" : "call");
     const shift = Math.min(Math.max(0, -x.raw, -y.raw), x.european - x.raw, y.european - y.raw);
     const ko = settle(x, 1e-4 * S, shift);
-    const back = rebate ? rebate * (io === "out" ? oneTouchVv(Be, "hit") : noTouchVv(Be)).price : 0;
-    return { ...ko, flat, price: (io === "out" ? ko.price : Math.max(smileBook.van(cp, K) - ko.price, 0)) + back };
+    const back = rebate ? (io === "out" ? oneTouchVv(Be, "hit") : noTouchVv(Be)) : dead;
+    return { ...ko, flat, price: (io === "out" ? ko.price : Math.max(smileBook.van(cp, K) - ko.price, 0)) + rebate * back.price, capped: ko.capped || back.capped };
   };
   /** 配平障碍期权 vega、vanna、volga 的三只香草,数量以合约的 1 单位名义计 */
   const barrierHedge = (cp: CP, ud: UpDown, io: InOut, { K, B, rebate }: Terms, obs?: number): VvHedge[] => {
@@ -126,6 +133,7 @@ export function vannaVolga({ S, rd, rf, sigma, T, smile }: VvMkt) {
     return legs.map((l, i) => ({ label: l.label, cp: l.cp, K: l.K, sigma: l.sigma, qty: q[i] }));
   };
 
-  return { noTouch: noTouchVv, oneTouch: oneTouchVv, doubleNoTouch: doubleNoTouchVv, barrier: barrierVv, barrierHedge };
+  /** wide:利差比波动率大得多,修正的误差明显变大,页面要提示只作参考 */
+  return { carry, wide: Math.abs(carry) > 1, noTouch: noTouchVv, oneTouch: oneTouchVv, doubleNoTouch: doubleNoTouchVv, barrier: barrierVv, barrierHedge };
 }
 export type VannaVolga = ReturnType<typeof vannaVolga>;

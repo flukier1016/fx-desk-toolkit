@@ -9,7 +9,7 @@ import { isRecord, load, num, oneOf, save } from "../state/store";
 import { pairConv } from "../lib/conventions";
 import { marketErrors } from "../lib/marketState";
 import { fmt, fmtPct } from "../lib/format";
-import { Btn, Card, Errors, Field, Note, Row, Seg, Select, SmileNote, Table } from "../components/ui";
+import { Btn, Card, Errors, Field, Note, Row, Seg, Select, SmileNote, Table, VvNote } from "../components/ui";
 import { Legend, LineChart } from "../components/chart";
 
 const KINDS: { value: StructId; label: string; about: string }[] = [
@@ -43,7 +43,8 @@ export default function Structures() {
   const smile = useMemo(() => pairSmile(mkt.pair, { S, rd, rf, T, sigma, rr25, bf25 }), [mkt.pair, S, rd, rf, T, sigma, rr25, bf25]);
   const errs = marketErrors(mkt, ["rr25", "bf25"]);
   if (errs.length === 0 && !smile) errs.push("微笑页的 RR/BF 推不出正常的微笑,先去那边修正");
-  const st = errs.length || !smile ? null : buildStructure(id, dir, { S, rd, rf, T, sigma, vol: smile.vol, vv: vannaVolga({ S, rd, rf, T, sigma, smile }) }, K, id === "ko-forward" ? B : cap);
+  const vv = errs.length || !smile ? null : vannaVolga({ S, rd, rf, T, sigma, smile });
+  const st = vv && smile && buildStructure(id, dir, { S, rd, rf, T, sigma, vol: smile.vol, vv }, K, id === "ko-forward" ? B : cap);
   if (typeof st === "string") errs.push(STRUCT_ERRORS[st]);
   const r = st && typeof st === "object" ? st : null;
 
@@ -80,7 +81,7 @@ export default function Structures() {
         <Row k="期初净权利金" v={r ? `${fmt(r.net * notional, 2)} ${c.quote}` : "—"} />
         <Note>{id === "ko-forward" ? "障碍腿用 vanna-volga 计入微笑页的报价,是近似价;" : "各腿波动率取自微笑页的报价;"}这是没有利润加点的中间价。</Note>
         {smile && <SmileNote smile={smile} />}
-        {r?.capped && <Note><b className="text-crimson">微笑修正越过了无套利边界,执行汇率只作参考。</b></Note>}
+        {r && id === "ko-forward" && <VvNote vv={vv} capped={r.capped} />}
       </Card>
 
       <Card title="拆成期权腿">

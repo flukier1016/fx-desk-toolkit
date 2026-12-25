@@ -4,7 +4,7 @@ import { describe, it, expect } from "vitest";
 import fx from "./vannavolga.fixture.json";
 import { fwd, gk, gkPrice, vanna, volga, type CP } from "./gk";
 import { barrierGreeks, barrierPrice, bgkAdjustedBarrier, type InOut, type UpDown } from "./barrier";
-import { noTouch } from "./digital";
+import { noTouch, oneTouch } from "./digital";
 import { sabrVol } from "./sabr";
 import { buildSmile } from "./surface";
 import { vannaVolga, type VvMkt, type VvPrice } from "./vannavolga";
@@ -32,10 +32,10 @@ describe("40 位精度另算一遍", () => {
     return got.length;
   };
   it("单边、双边不触碰,付本币或外币", () => {
-    expect(check("nt", ({ vv }, r) => vv.noTouch(r.H!, r.ccy as Ccy)) + check("dnt", ({ vv }, r) => vv.doubleNoTouch(r.L!, r.U!, r.ccy as Ccy))).toBe(48);
+    expect(check("nt", ({ vv }, r) => vv.noTouch(r.H!, r.ccy as Ccy)) + check("dnt", ({ vv }, r) => vv.doubleNoTouch(r.L!, r.U!, r.ccy as Ccy))).toBe(64);
   });
   it("敲出与敲入,连续或离散监控", () => {
-    expect(check("ko", ({ vv }, r) => vv.barrier(r.cp as CP, r.ud as UpDown, "out", { K: r.K!, B: r.B! }, r.obs || undefined))).toBe(96);
+    expect(check("ko", ({ vv }, r) => vv.barrier(r.cp as CP, r.ud as UpDown, "out", { K: r.K!, B: r.B! }, r.obs || undefined))).toBe(128);
     for (const r of rows.filter((x) => x.kind === "ko")) {
       const { vv, S } = books[r.m], ki = vv.barrier(r.cp as CP, r.ud as UpDown, "in", { K: r.K!, B: r.B! }, r.obs || undefined);
       near(ki.price / S, (r.vanilla! - r.price) / S, 1e-6, JSON.stringify(r));
@@ -63,6 +63,11 @@ const setup = (q: (typeof MKTS)[number]) => {
 const SETS = MKTS.map(setup);
 /** 高息货币那种很陡的微笑:RR 是 ATM 的三分之一,修正会撞上无套利边界 */
 const STEEP = setup({ S: 18, rd: 0.08, rf: 0.045, T: 1, sigma: 0.13, rr25: 0.045, bf25: 0.004 });
+/** 利差比波动率大得多的:美元港币 1 年远期在现价下方 2.5 个标准差,美元里拉半年在上方 1.4 个 */
+const WIDE = [
+  { S: 7.8, rd: 0.015, rf: 0.043, T: 1, sigma: 0.011, rr25: -0.002, bf25: 0.001 },
+  { S: 40, rd: 0.35, rf: 0.04, T: 0.5, sigma: 0.16, rr25: 0.04, bf25: 0.008 },
+].map(setup);
 /** 8 种敲入敲出 × 障碍远近 × 行权价 */
 const each = (s: ReturnType<typeof setup>, f: (cp: CP, ud: UpDown, K: number, B: number) => void, zs = [0.4, 1, 2]) => {
   for (const cp of CPS) for (const ud of UDS) for (const zb of zs) for (const zk of [-1.2, -0.3, 0.5, 1.4]) f(cp, ud, s.at(zk), s.at(ud === "up" ? zb : -zb));
@@ -116,8 +121,14 @@ describe("恒等式", () => {
         const f = (S: number, sigma: number) => barrierPrice(cp, ud, "out", { ...c, S, sigma }), e = 0.02 * s.sigma, scale = s.S * Math.sqrt(s.T);
         near(g((m) => gk("call", m).vega) / scale, (barrierGreeks(cp, ud, "out", c).vegaPct * 100) / scale, 1e-4);
         near((g(volga) * s.sigma) / scale, ((f(s.S, s.sigma + e) - 2 * f(s.S, s.sigma) + f(s.S, s.sigma - e)) / (e * e)) * s.sigma / scale, 2e-2);
-        expect(Number.isFinite(g(vanna))).toBe(true);
+        const h = 2e-4 * s.S * s.sigma * Math.sqrt(s.T), vega = (S: number) => (f(S, s.sigma + 0.02 * e) - f(S, s.sigma - 0.02 * e)) / (0.04 * e);
+        near(g(vanna) / Math.sqrt(s.T), (vega(s.S + h) - vega(s.S - h)) / (2 * h) / Math.sqrt(s.T), 1e-4);
       }, [1, 2]);
+      const c25 = s.smile.rows.find((r) => r.label === "25ΔC")!.strike, t = { K: c25, B: s.at(-0.8) }; // 敲入和敲出的对冲加起来,就是那只香草自己
+      const both = (["out", "in"] as InOut[]).map((io) => s.vv.barrierHedge("call", "down", io, t).map((l) => l.qty)); [0, 0, 1].forEach((want, i) => near(both[0][i] + both[1][i], want, 1e-6));
+      const tight = { K: s.at(0), B: s.S * (1 - 1e-4) }, hs = 2e-5 * s.S, es = 1e-3 * s.sigma, q = s.vv.barrierHedge("call", "down", "out", tight); // 现价几乎贴着障碍:差分点不能跨过去
+      const fl = (S: number, sigma: number) => barrierPrice("call", "down", "out", { ...tight, S, rd: s.rd, rf: s.rf, sigma, T: s.T }), vg = (S: number) => (fl(S, s.sigma + es) - fl(S, s.sigma - es)) / (2 * es), want = (vg(s.S + hs) - vg(s.S - hs)) / (2 * hs);
+      near(q.reduce((a, l) => a + l.qty * vanna({ S: s.S, K: l.K, rd: s.rd, rf: s.rf, sigma: s.sigma, T: s.T }), 0) / want, 1, 1e-3);
       const atm = s.smile.rows.find((r) => r.label === "ATM")!.strike;
       const legs = s.vv.barrierHedge("call", "down", "out", { K: atm, B: s.at(-12) }); legs.forEach((l) => near(l.qty, l.label === "ATM" ? 1 : 0, 1e-6, l.label));
       expect(legs.map((l) => [l.label, l.cp, l.K, l.sigma])).toEqual([["25ΔP", "put"], ["ATM", "call"], ["25ΔC", "call"]].map(([label, cp]) => { const r = s.smile.rows.find((x) => x.label === label)!; return [label, cp, r.strike, r.sigma]; }));
@@ -146,6 +157,30 @@ describe("无套利边界", () => {
     }
     expect(flagged).toBeGreaterThan(10); expect(quiet).toBeGreaterThan(0);
     for (const z of [-2.5, -2]) { const x = STEEP.vv.noTouch(STEEP.at(z)); expect(x.capped).toBe(true); near(x.price, digital(STEEP, "call", STEEP.at(z)), 1e-7); }
+  });
+  it("越界的标记:付外币与付本币一致(容差都是赔付的 1%);只有返还金那张越界,整张也标", () => {
+    for (const s of [...SETS, ...WIDE]) for (const z of [-3, -2, -1, -0.5, 0.5, 1, 2, 3]) for (const ccy of CCYS) expect(s.vv.noTouch(s.at(z), ccy).capped).toBe(false);
+    for (const ccy of CCYS) expect([-2.2, -2, 1].map((z) => STEEP.vv.noTouch(STEEP.at(z), ccy).capped)).toEqual([true, true, false]);
+    const c = { K: STEEP.at(-2), B: STEEP.at(-2) }; expect(STEEP.vv.barrier("put", "down", "out", c).capped).toBe(false); expect(STEEP.vv.barrier("put", "down", "out", { ...c, rebate: 0.5 }).capped).toBe(true);
+  });
+  it("障碍越远,触碰越便宜;远期离现价好几个标准差时也一样", () => {
+    for (const s of [...SETS, ...WIDE]) for (const side of [-1, 1]) for (const ccy of CCYS) {
+      let last = Infinity;
+      for (let i = 1; i <= 100; i++) { const p = s.vv.oneTouch(s.at(side * 0.04 * i), "expiry", ccy).price; expect(p - last, `${s.S} ${ccy} ${side * 0.04 * i}`).toBeLessThan(1e-12 * s.S); last = p; }
+    }
+    expect(WIDE.map((s) => [+s.vv.carry.toFixed(3), s.vv.wide])).toEqual([[-2.545, true], [1.37, true]]); expect(SETS.map((s) => s.vv.wide)).toEqual([false, false, false, false]);
+  });
+  it("双边不触碰:不低于两个单边之和减贴现因子,不高于任何一个单边;区间越宽越贵", () => {
+    const zs = [0.3, 0.6, 1, 1.5, 2, 3]; let floor = 0;
+    for (const s of [...SETS, ...WIDE, STEEP]) for (const ccy of CCYS) {
+      const df = ccy === "dom" ? Math.exp(-s.rd * s.T) : s.S * Math.exp(-s.rf * s.T), one = (z: number) => s.vv.noTouch(s.at(z), ccy).price, two = (a: number, b: number) => s.vv.doubleNoTouch(s.at(-a), s.at(b), ccy).price, tiny = 1e-12 * s.S;
+      for (const a of zs) for (const [k, b] of zs.entries()) {
+        const p = two(a, b), low = one(-a) + one(b) - df, what = `${s.S} ${ccy} ${a} ${b}`; floor += +(Math.abs(p - low) < tiny);
+        expect(p - low, what).toBeGreaterThan(-tiny); expect(p - Math.min(one(-a), one(b)), what).toBeLessThan(tiny);
+        if (k) { expect(p - two(a, zs[k - 1]), what).toBeGreaterThan(-tiny); expect(two(b, a) - two(zs[k - 1], a), what).toBeGreaterThan(-tiny); }
+      }
+    }
+    expect(floor).toBeGreaterThan(20); // 这组参数确实碰到了下限
   });
 });
 
@@ -177,6 +212,13 @@ describe("极限", () => {
       expect(s.vv.doubleNoTouch(s.at(0), s.at(1)).price).toBe(0); expect(s.vv.noTouch(s.S).price).toBe(0); near(s.vv.oneTouch(s.S).price, Math.exp(-s.rd * s.T), 1e-15);
     }
   });
+  it("触碰即付:障碍再远,与到期付之比仍是理论价的那个比例,不会变成舍入噪声;远到触碰价为零时也是零", () => {
+    for (const s of [...SETS, ...WIDE]) for (const ccy of CCYS) for (const z of [-7, -4, -1, 1, 4, 7]) {
+      const flat = (["hit", "expiry"] as const).map((t) => oneTouch(s.S, s.at(z), s.rd, s.rf, s.sigma, s.T, t, ccy)), [hit, late] = (["hit", "expiry"] as const).map((t) => s.vv.oneTouch(s.at(z), t, ccy).price);
+      expect(late).toBeGreaterThan(0); near(hit / late / (flat[0] / flat[1]), 1, 1e-12, `${s.S} ${ccy} ${z}`);
+    }
+    const x = SETS[0].vv.oneTouch(SETS[0].at(60), "hit"); expect(x.flat).toBe(0); expect(x.price).toBeGreaterThanOrEqual(0); expect(x.price).toBeLessThan(1e-6);
+  });
   it("离散监控:观察越密越接近连续监控", () => {
     for (const s of SETS) for (const ud of UDS) {
       const c = { K: s.at(0), B: s.at(ud === "up" ? 1.2 : -1.2) }, lim = s.vv.barrier("call", ud, "out", c).price, gap = [50, 5000, 5e8].map((n) => Math.abs(s.vv.barrier("call", ud, "out", c, n).price - lim) / s.S);
@@ -187,41 +229,38 @@ describe("极限", () => {
 });
 
 /** 微笑的 vanna-volga 离完整模型有多远。同一组香草价,Heston 与局部波动率给出的障碍价不同,取两者的中点当参照。
- *  这里只量误差,不要求相等;误差的数量级写进 ARCHITECTURE.md §7 */
+ *  平均误差就是 ARCHITECTURE.md §7 那张表,两边要一起改 */
 describe("与 Heston、局部波动率两个完整模型比", () => {
-  const { markets, rows } = fx.models as unknown as { markets: (typeof MKTS)[number][]; rows: [number, "nt" | CP, UpDown, number, number, number, number][] };
+  type Row = [market: number, kind: "nt" | "dnt" | CP, ud: UpDown | "", K: number, B: number, heston: number, local: number]; // dnt 的 K、B 是区间的下边和上边
+  type Type = "nt" | "dnt" | "plain" | "reverse" | "forward";
+  const { markets, rows } = fx.models as unknown as { markets: (typeof MKTS)[number][]; rows: Row[] };
   const books = markets.map((q) => ({ q, vv: vannaVolga({ ...q, smile: buildSmile(q, "forward")! }) }));
-  const mean = (x: number[]) => x.reduce((a, b) => a + Math.abs(b), 0) / x.length;
-  /** 每条误差:单一波动率、整张合约都用 vanna-volga 的教科书写法、本文件的写法,以及两个模型相差的一半 */
-  const errors = (keep: (r: (typeof rows)[number]) => boolean) => rows.filter(keep).map(([i, kind, ud, K, B, heston, local]) => {
-    const { q, vv } = books[i], mid = (heston + local) / 2;
-    if (kind === "nt") { const x = vv.noTouch(B); return { flat: x.flat - mid, textbook: NaN, ours: x.price - mid, gap: (heston - local) / 2 }; }
-    const x = vv.barrier(kind, ud, "out", { K, B });
-    const cost = vv.barrierHedge(kind, ud, "out", { K, B }).reduce((a, l) => a + l.qty * (gkPrice(l.cp, { ...q, K: l.K, sigma: l.sigma }) - gkPrice(l.cp, { ...q, K: l.K })), 0);
-    return { flat: (x.flat - mid) / q.S, textbook: (Math.max(x.flat + x.weight * cost, 0) - mid) / q.S, ours: (x.price - mid) / q.S, gap: (heston - local) / 2 / q.S };
+  /** 每条误差:单一波动率、整张合约都用 vanna-volga 的教科书写法、本文件的写法,以及两个模型相差的一半。触碰类以赔付的 % 计,其余以现价的 bp 计 */
+  const errors = rows.map(([i, kind, ud, K, B, heston, local]) => {
+    const { q, vv } = books[i], mid = (heston + local) / 2, bp = 1e4 / q.S, wide = vv.wide;
+    if (kind === "nt" || kind === "dnt") { const x = kind === "nt" ? vv.noTouch(B) : vv.doubleNoTouch(K, B); return { type: kind as Type, wide, flat: 100 * (x.flat - mid), textbook: NaN, ours: 100 * (x.price - mid), gap: 50 * (heston - local) }; }
+    const x = vv.barrier(kind, ud as UpDown, "out", { K, B }), type: Type = (kind === "call") === (ud === "up") ? "reverse" : "plain";
+    const cost = vv.barrierHedge(kind, ud as UpDown, "out", { K, B }).reduce((a, l) => a + l.qty * (gkPrice(l.cp, { ...q, K: l.K, sigma: l.sigma }) - gkPrice(l.cp, { ...q, K: l.K })), 0);
+    return { type, wide, flat: bp * (x.flat - mid), textbook: bp * (Math.max(x.flat + x.weight * cost, 0) - mid), ours: bp * (x.price - mid), gap: (bp * (heston - local)) / 2 };
   });
-  const reverse = (r: (typeof rows)[number]) => (r[1] === "call") === (r[2] === "up");
-  it("不触碰:平均误差不到单一波动率的一半,和两个模型自己的分歧差不多大", () => {
-    const e = errors((r) => r[1] === "nt"); expect(e.length).toBe(80);
-    expect(mean(e.map((x) => x.ours))).toBeLessThan(0.5 * mean(e.map((x) => x.flat)));
-    expect(mean(e.map((x) => x.ours))).toBeLessThan(1.1 * mean(e.map((x) => x.gap)));
+  // 敲出远期的零成本执行价:敲出看涨 − 敲出看跌 = (公平执行价 − K)·不触碰,用同一障碍、同一行权价的一对反推
+  for (const [i, kind, ud, , B, h, l] of rows) {
+    if (kind !== "nt") continue;
+    const { q, vv } = books[i], of = (cp: CP) => rows.filter((r) => r[0] === i && r[1] === cp && r[2] === ud && r[4] === B), pair = of("call").flatMap((c) => of("put").filter((p) => p[3] === c[3]).map((p) => [c, p]))[0];
+    if (!pair) continue; // 障碍太近,反向敲出那一边几乎不值钱,没有参照
+    const [c, p] = pair, K = c[3], bp = 1e4 / q.S, fair = (n: number, a: number, b: number) => K + (a - b) / n, truth = fair((h + l) / 2, (c[5] + c[6]) / 2, (p[5] + p[6]) / 2);
+    errors.push({ type: "forward", wide: vv.wide, flat: bp * (noTouch(q.S, B, q.rd, q.rf, q.sigma, q.T, "for") / noTouch(q.S, B, q.rd, q.rf, q.sigma, q.T) - truth), textbook: NaN, ours: bp * (vv.noTouch(B, "for").price / vv.noTouch(B).price - truth), gap: (bp * (fair(h, c[5], p[5]) - fair(l, c[6], p[6]))) / 2 });
+  }
+  // 类型、远期离现价是否超过 1 个标准差、条数;平均误差:只用 ATM 波动率、计入微笑、两个模型差的一半;计入微笑的最大误差
+  it.each<[Type, boolean, number, number, number, number, number]>([
+    ["nt", false, 100, 3.0, 1.4, 1.3, 7.2], ["dnt", false, 60, 4.3, 2.1, 3.3, 9.5], ["plain", false, 400, 10.6, 2.6, 2.7, 23], ["reverse", false, 340, 27, 8.3, 5.1, 103], ["forward", false, 100, 52, 22, 24, 149],
+    ["nt", true, 20, 2.8, 1.9, 0.9, 8.0], ["dnt", true, 12, 3.4, 1.7, 2.0, 4.2], ["plain", true, 80, 13, 4.5, 3.1, 28], ["reverse", true, 56, 16.5, 5.2, 2.8, 35], ["forward", true, 17, 40, 21, 20, 136],
+  ])("%s,远期离现价超过 1 个标准差 %s:平均和最大误差与文档一致", (type, wide, n, flat, ours, gap, worst) => {
+    const e = errors.filter((x) => x.type === type && x.wide === wide), mean = (k: "flat" | "ours" | "gap") => e.reduce((a, x) => a + Math.abs(x[k]), 0) / e.length, close = (a: number, b: number) => near(a / b, 1, 0.03, `${type} ${wide}`);
+    expect(e).toHaveLength(n); close(mean("flat"), flat); close(mean("ours"), ours); close(mean("gap"), gap); close(Math.max(...e.map((x) => Math.abs(x.ours))), worst);
   });
-  it("普通敲出:平均误差不到单一波动率的三成;反向敲出不到四成,而且比教科书写法小", () => {
-    const plain = errors((r) => r[1] !== "nt" && !reverse(r)), rev = errors((r) => r[1] !== "nt" && reverse(r)); expect([plain.length, rev.length]).toEqual([320, 273]);
-    expect(mean(plain.map((x) => x.ours))).toBeLessThan(0.3 * mean(plain.map((x) => x.flat)));
-    expect(mean(rev.map((x) => x.ours))).toBeLessThan(0.4 * mean(rev.map((x) => x.flat)));
-    for (const e of [plain, rev]) expect(mean(e.map((x) => x.ours))).toBeLessThan(mean(e.map((x) => x.textbook)));
-  });
-  it("敲出远期的零成本执行价:误差不到只用 ATM 波动率的一半", () => {
-    const flat: number[] = [], ours: number[] = [];
-    for (const [i, kind, ud, , B, h, l] of rows) {
-      if (kind !== "nt") continue;
-      const { q, vv } = books[i], at = (cp: CP) => rows.filter((r) => r[0] === i && r[1] === cp && r[2] === ud && r[4] === B);
-      const [K, c, p] = at("call").flatMap((x) => at("put").filter((y) => y[3] === x[3]).map((y) => [x[3], (x[5] + x[6]) / 2, (y[5] + y[6]) / 2]))[0]; // 同一障碍下行权价相同的一对看涨、看跌
-      const truth = K + (c - p) / ((h + l) / 2); // 敲出看涨 − 敲出看跌 = (公平执行价 − K)·不触碰
-      ours.push((vv.noTouch(B, "for").price / vv.noTouch(B).price - truth) / q.S);
-      flat.push((noTouch(q.S, B, q.rd, q.rf, q.sigma, q.T, "for") / noTouch(q.S, B, q.rd, q.rf, q.sigma, q.T) - truth) / q.S);
-    }
-    expect(ours.length).toBe(80); expect(mean(ours)).toBeLessThan(0.5 * mean(flat));
+  it("敲出期权:平均误差比整张合约都用 vanna-volga 的教科书写法小,利差大时小得更多", () => {
+    const ratio = (type: Type, wide: boolean) => { const e = errors.filter((x) => x.type === type && x.wide === wide), sum = (k: "ours" | "textbook") => e.reduce((a, x) => a + Math.abs(x[k]), 0); return sum("ours") / sum("textbook"); };
+    expect(ratio("plain", false)).toBeLessThan(0.9); expect(ratio("reverse", false)).toBeLessThan(0.8); expect(ratio("plain", true)).toBeLessThan(0.75); expect(ratio("reverse", true)).toBeLessThan(0.5);
   });
 });

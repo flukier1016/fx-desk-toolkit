@@ -8,7 +8,7 @@
           障碍价却不同:一个把微笑全归给随机波动率,一个全归给即期水平,市场价通常落在两者之间。
 
 用法:pip install mpmath numpy scipy QuantLib && python3 scripts/reference/vannavolga.py [exact|models]
-exact 几秒;models 约 6 分钟(8 个市场逐个算)。
+exact 几秒;models 约 10 分钟(12 个市场逐个算)。
 """
 import json
 import sys
@@ -39,6 +39,7 @@ class Exact:
         self.legs = [(label, cp, K, self.vol(K)) for (label, cp), K in zip((("25ΔP", "put"), ("ATM", "call"), ("25ΔC", "call")), ks)]
         self.atm = self.legs[1][3]
         self.df = {"dom": exp(-self.rd * self.T), "for": self.S * exp(-self.rf * self.T)}
+        self.carry = (self.rd - self.rf) * sqrt(self.T) / self.atm  # 远期离现价几个标准差
 
     # 单一波动率:(S, σ) 的函数
     def van(self, cp, K, S, s):
@@ -96,12 +97,16 @@ class Exact:
         cols = [g(lambda S, s, cp=cp, K=K: self.van(cp, K, S, s)) for _, cp, K, _ in self.legs]
         return lu_solve(matrix([[cols[j][i] for j in range(3)] for i in range(3)]), matrix(g(f)))
 
-    def corrected(self, ko, end, end_smile, weight):
+    def keep(self, ud):
+        """远期背着障碍走时,vanna-volga 那部分按 1/(1+carry²) 打折"""
+        return 1 / (1 + self.carry ** 2) if (ud == "up") == (self.carry < 0) else mpf(1)
+
+    def corrected(self, ko, end, end_smile, weight, keep):
         """ko、end:单一波动率的敲出价和它的到期支付;end_smile:到期支付在微笑上的价格"""
         q = self.hedge(lambda S, s: end(S, s) - ko(S, s))
         cost = sum(q[i] * (self.van(cp, K, self.S, vol) - self.van(cp, K, self.S, self.atm)) for i, (_, cp, K, vol) in enumerate(self.legs))
         flat = ko(self.S, self.atm)
-        return dict(flat=flat, price=flat + weight * (end_smile - end(self.S, self.atm) - cost), weight=weight, end=end_smile)
+        return dict(flat=flat, price=flat + weight * (end_smile - end(self.S, self.atm) - keep * cost), weight=weight, end=end_smile)
 
     @staticmethod
     def bounded(*legs):
@@ -115,13 +120,16 @@ class Exact:
     def price_no_touch(self, H, ccy):
         H = mpf(H)
         ud, cp = ("up", "put") if H > self.S else ("down", "call")
-        return self.bounded(self.corrected(lambda S, s: self.no_touch(ud, H, ccy, S, s), lambda S, s: self.dig(cp, H, ccy, S, s), self.sdig(cp, H, ccy), self.stay(ud, H)))[0]
+        return self.bounded(self.corrected(lambda S, s: self.no_touch(ud, H, ccy, S, s), lambda S, s: self.dig(cp, H, ccy, S, s), self.sdig(cp, H, ccy), self.stay(ud, H), self.keep(ud)))[0]
 
     def price_no_touch2(self, L, U, ccy):
+        """双边:另外夹在两个单边给出的上下限之间,P(都没碰) ≥ 1 − P(碰下边) − P(碰上边)"""
         L, U = mpf(L), mpf(U)
-        return self.bounded(self.corrected(
+        x = self.bounded(self.corrected(
             lambda S, s: self.no_touch2(L, U, ccy, S, s), lambda S, s: self.dig("call", L, ccy, S, s) - self.dig("call", U, ccy, S, s),
-            self.sdig("call", L, ccy) - self.sdig("call", U, ccy), self.no_touch2(L, U, "dom", self.S, self.atm) / self.df["dom"]))[0]
+            self.sdig("call", L, ccy) - self.sdig("call", U, ccy), self.no_touch2(L, U, "dom", self.S, self.atm) / self.df["dom"], 1))[0]
+        a, b = (self.price_no_touch(H, ccy)["price"] for H in (L, U))
+        return dict(x, price=min(max(x["price"], a + b - self.df[ccy]), a, b))
 
     def knock_out_raw(self, cp, ud, K, at):
         inside = (cp == "call") == (ud == "down")  # 普通敲出:障碍在虚值一侧
@@ -133,7 +141,7 @@ class Exact:
 
         ko = lambda S, s: self.knock_out(cp, ud, K, at(s), S, s)  # noqa: E731
         r = self.corrected(ko, lambda S, s: end(lambda c, k: self.van(c, k, S, s), lambda c, k: self.dig(c, k, "dom", S, s), at(s)),
-                           end(self.svan, lambda c, k: self.sdig(c, k, "dom"), at(self.atm)), self.stay(ud, at(self.atm)))
+                           end(self.svan, lambda c, k: self.sdig(c, k, "dom"), at(self.atm)), self.stay(ud, at(self.atm)), self.keep(ud))
         return dict(r, vanilla=self.svan(cp, K), hedge=list(self.hedge(ko)))
 
     def price_knock_outs(self, ud, K, B, obs):
@@ -152,6 +160,8 @@ def exact():
         "EURUSD 1W": (1.08, 0.045, 0.025, 7 / 365, 0.07, 0.05, 3.0),
         "USDHKD 2Y low vol": (7.78, 0.030, 0.045, 2, 0.011, -0.2, 0.9),
         "negative rates": (0.95, -0.0075, -0.005, 0.5, 0.06, -0.15, 1.1),
+        "USDHKD 1Y, wide carry": (7.80, 0.015, 0.043, 1, 0.0105, -0.15, 1.0),
+        "USDTRY 6M, wide carry": (40, 0.35, 0.04, 0.5, 0.15, 0.4, 1.2),
     }.items()):
         m = Exact(*a)
         at = lambda z: short(m.S * exp(z * m.atm * sqrt(m.T)))  # noqa: E731
@@ -178,7 +188,13 @@ CASES = [  # 名称, S, rd, rf, T, (v0, kappa, theta, xi, rho)
     ("USDCNH 6M, mild", 7.20, .018, .042, .5, (.0030, 2., .0030, .12, .35)),
     ("AUDUSD 3M, puts over", .66, .043, .039, .25, (.0100, 2., .0100, .40, -.3)),
     ("USDJPY 2Y, puts over", 150., .005, .045, 2., (.0100, 1.2, .0110, .28, -.40)),
+    # 利差比波动率大:远期离现价 0.7 到 1.5 个标准差
+    ("USDCNH 1Y, wide carry", 7.20, .015, .043, 1., (.00155, 1.5, .00155, .122, .25)),
+    ("USDHKD 3M, wide carry", 7.80, .015, .043, .25, (.00017, 3., .00017, .11, -.14)),
+    ("USDBRL 1Y, wide carry", 5.50, .14, .04, 1., (.023, 1.5, .023, .41, .32)),
+    ("USDTRY 6M, wide carry", 40., .35, .04, .5, (.0287, 1.5, .0287, .60, .39)),
 ]
+RANGES = [(.6, .6), (1., 1.), (1.5, 1.5), (2., 2.), (.7, 1.6), (1.6, .7)]  # 双边不触碰:下边、上边离现价几个标准差
 
 
 def local_vol(black, drift, T, scale, nt=70, nx=121, reach=8.0):
@@ -200,13 +216,13 @@ def local_vol(black, drift, T, scale, nt=70, nx=121, reach=8.0):
     return vol
 
 
-def fd_knock_out(vol, S, rd, rf, T, ud, B, pays, sd, nx=800, nt=300, wide=8):
-    """一维有限差分:障碍正好在网格边界上,头 4 步全隐式、之后 Crank-Nicolson,一次解多个赔付"""
+def fd_knock_out(vol, S, rd, rf, T, down, up, pays, sd, nx=800, nt=300, wide=8):
+    """一维有限差分:障碍正好在网格边界上(只有一边时另一边放得很远),头 4 步全隐式、之后 Crank-Nicolson,一次解多个赔付"""
     from scipy.linalg import solve_banded
-    b = np.log(B / S)
-    x = np.linspace(*((min(-wide * sd, b - 3 * sd), b) if ud == "up" else (b, max(wide * sd, b + 3 * sd))), nx + 1)
+    x0 = np.log(down / S) if down else min(-wide * sd, np.log(up / S) - 3 * sd)
+    x = np.linspace(x0, np.log(up / S) if up else max(wide * sd, x0 + 3 * sd), nx + 1)
     h, mid = x[1] - x[0], slice(1, -1)
-    at_b, far = (-1, 0) if ud == "up" else (0, -1)
+    at_b, far = [i for i, H in ((0, down), (-1, up)) if H], [i for i, H in ((0, down), (-1, up)) if not H]
     q, wq = np.linspace(-.5, .5, 21), np.ones(21)
     wq[[0, -1]] = .5
     V = np.column_stack([sum(a * g(S * np.exp(x + c * h)) for a, c in zip(wq / wq.sum(), q)) for g in pays])  # 终值按格子取平均,抹平折点
@@ -224,7 +240,8 @@ def fd_knock_out(vol, S, rd, rf, T, ud, B, pays, sd, nx=800, nt=300, wide=8):
         A[1], A[1, mid] = 1, 1 - th * k * di[mid]
         A[0, 2:], A[2, :-2] = -th * k * up[mid], -th * k * lo[mid]
         tau = T - (t - k)
-        R[far] = [g(S * np.exp(x[far] + (rd - rf) * tau)) * np.exp(-rd * tau) for g in pays]
+        for i in far:
+            R[i] = [g(S * np.exp(x[i] + (rd - rf) * tau)) * np.exp(-rd * tau) for g in pays]
         R[at_b] = 0
         V = solve_banded((1, 1), A, R)
     i = int(np.clip(np.searchsorted(x, 0) - 2, 0, nx - 3))
@@ -262,13 +279,21 @@ def models():
                 book = [("nt", 0.)] + [(cp, F * np.exp(z * sd)) for cp in ("call", "put") for z in (-1., -.3, .3, 1.)]
                 book = [(k, K) for k, K in book if not (k == "call" and ud == "up" and K >= B * .997 or k == "put" and ud == "down" and K <= B * 1.003)]
                 pays = [(lambda s: np.ones_like(s)) if k == "nt" else (lambda s, K=K: np.maximum(s - K, 0)) if k == "call" else (lambda s, K=K: np.maximum(K - s, 0)) for k, K in book]
-                for (k, K), local in zip(book, fd_knock_out(lv, S, rd, rf, T, ud, B, pays, sd)):
+                for (k, K), local in zip(book, fd_knock_out(lv, S, rd, rf, T, *((None, B) if ud == "up" else (B, None)), pays, sd)):
                     pay = ql.CashOrNothingPayoff(ql.Option.Call, 1e-6 * S, 1.) if k == "nt" else ql.PlainVanillaPayoff(ql.Option.Call if k == "call" else ql.Option.Put, float(K))
                     opt, npv = ql.BarrierOption(ql.Barrier.UpOut if ud == "up" else ql.Barrier.DownOut, float(B), 0., pay, ql.EuropeanExercise(today + days)), []
                     for e in engines:
                         opt.setPricingEngine(e)
                         npv.append(opt.NPV())
                     rows.append([i, k, ud, short(K, 7), short(B, 7), short(2 * npv[1] - npv[0]), short(local)])  # 时间步长外推
+        for down, up in RANGES:
+            L, U = float(S * np.exp(-down * sd)), float(S * np.exp(up * sd))
+            opt = ql.DoubleBarrierOption(ql.DoubleBarrier.KnockOut, L, U, 0., ql.CashOrNothingPayoff(ql.Option.Call, 1e-6 * S, 1.), ql.EuropeanExercise(today + days))
+            npv = []
+            for k in (100, 200):  # 区间窄、波动率的波动率大时,默认的分裂格式会发散,这里用全隐式再外推
+                opt.setPricingEngine(ql.FdHestonDoubleBarrierEngine(heston, k, 100, 40, 0, ql.FdmSchemeDesc.ImplicitEuler()))
+                npv.append(opt.NPV())
+            rows.append([i, "dnt", "", short(L, 7), short(U, 7), short(2 * npv[1] - npv[0]), short(fd_knock_out(lv, S, rd, rf, T, L, U, [np.ones_like], sd)[0])])
         print(name, f"ATM {atm:.3%} RR {call - put:.3%}", sum(r[0] == i for r in rows), flush=True)
     return dict(cols=["market", "kind", "ud", "K", "B", "heston", "local"], markets=markets, rows=rows)
 

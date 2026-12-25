@@ -189,6 +189,16 @@ export function SmileNote({ smile }: { smile: { exact: boolean } | null }) {
   return <Note><b className="text-crimson">{smile ? "微笑页的 RR/BF 超出 SABR 能表达的形状,这里的价格只是近似。" : "微笑页的 RR/BF 推不出正常的微笑,这里只用 ATM 波动率。"}</b></Note>;
 }
 
+/** 计入微笑的障碍、触碰价什么时候只能当参考 */
+export function VvNote({ vv, capped }: { vv?: { carry: number; wide: boolean } | null; capped?: boolean }) {
+  return (
+    <>
+      {capped && <Note><b className="text-crimson">微笑修正越过了无套利边界,价格停在边界上,只作参考。</b></Note>}
+      {vv?.wide && <Note><b className="text-crimson">利差比波动率大得多(远期离现价 {Math.abs(vv.carry).toFixed(1)} 个标准差),微笑修正误差大,只作参考。</b></Note>}
+    </>
+  );
+}
+
 export function Errors({ items }: { items: string[] }) {
   if (items.length === 0) return null;
   return (

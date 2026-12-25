@@ -1,18 +1,22 @@
 /** L2 · 客户结构:给定保护价(或障碍),反解让总权利金为零的另一个参数。
  *  buy = 客户将来要买外币(进口商):保护腿是看涨,融资腿是看跌;sell = 要卖外币(出口商):两者互换。
- *  各腿波动率从微笑取;敲出远期的两条障碍腿统一用 ATM 波动率,没有做微笑修正,成交价会有差别。
+ *  各腿波动率从微笑取;敲出远期的两条障碍腿按 vanna-volga 做微笑修正,没给 vv 时只用 ATM 波动率。
  */
 import { fwd, gkPrice, type CP } from "./gk";
 import { knockOut } from "./barrier";
+import { noTouch } from "./digital";
+import type { VannaVolga } from "./vannavolga";
 
 export type StructId = "range" | "participating" | "seagull" | "ko-forward";
 export type Dir = "buy" | "sell";
-export interface StructMkt { S: number; rd: number; rf: number; T: number; sigma: number; vol: (K: number) => number; }
-export interface StructLeg { cp: CP; K: number; qty: number; sigma: number; price: number; B?: number; }
+export interface StructMkt { S: number; rd: number; rf: number; T: number; sigma: number; vol: (K: number) => number; vv?: VannaVolga; }
+export interface StructLeg { cp: CP; K: number; qty: number; sigma: number; price: number; B?: number; } // 微笑修正过的障碍腿没有单一的 σ,记 NaN
 export interface Structure {
   F: number; legs: StructLeg[]; net: number;
   solved: number;                 // 反解出来的那个数:融资腿行权价、参与率或敲出远期的执行价
   rate: (sT: number) => number;   // 到期即期为 sT 时客户的实际汇率(敲出远期指未敲出)
+  flat?: number;                  // 敲出远期:只用 ATM 波动率时的执行价
+  capped?: boolean;               // 敲出远期:微笑修正越过了无套利边界,不可靠
 }
 export type StructError = "input" | "side" | "order" | "none";
 export const STRUCT_ERRORS: Record<StructError, string> = {
@@ -42,12 +46,16 @@ export function buildStructure(id: StructId, dir: Dir, m: StructMkt, K: number, 
   if (id === "ko-forward") {
     if (!(K2 > 0)) return "input";
     if (s * (K2 - m.S) <= 0) return "order";
-    const ko = (cp: CP, k: number) => knockOut(cp, dir === "buy" ? "up" : "down", { S: m.S, K: k, B: K2, rd: m.rd, rf: m.rf, sigma: m.sigma, T: m.T });
-    const net = (k: number) => s * (ko("call", k) - ko("put", k)); // 对客户的价值;买方随 k 递减、卖方随 k 递增
-    const [lo, hi] = [m.S / 20, m.S * 20];
-    if (!(net(lo) * net(hi) < 0)) return "none";
-    const k = root(net, lo, hi);
-    return done(([[prot, 1], [fin, -1]] as const).map(([cp, qty]) => ({ cp, K: k, qty, sigma: m.sigma, price: ko(cp, k), B: K2 })), k);
+    // 看涨 − 看跌 = S_T·1(没碰到) − K·1(没碰到),零成本执行价就是两个不触碰价格之比
+    const ud = dir === "buy" ? "up" : "down", { vv } = m;
+    const flat = noTouch(m.S, K2, m.rd, m.rf, m.sigma, m.T, "for") / noTouch(m.S, K2, m.rd, m.rf, m.sigma, m.T);
+    const a = vv?.noTouch(K2, "for"), c = vv?.noTouch(K2), k = a && c ? a.price / c.price : flat;
+    if (!(k > 0 && k < Infinity)) return "none";
+    const legs = ([[prot, 1], [fin, -1]] as const).map(([cp, qty]) => {
+      const x = vv?.barrier(cp, ud, "out", { K: k, B: K2 });
+      return { cp, K: k, qty, sigma: x ? NaN : m.sigma, price: x ? x.price : knockOut(cp, ud, { S: m.S, K: k, B: K2, rd: m.rd, rf: m.rf, sigma: m.sigma, T: m.T }), B: K2, capped: x?.capped };
+    });
+    return { ...done(legs.map(({ capped: _, ...l }) => l), k), flat, capped: Boolean(a?.capped || c?.capped || legs.some((l) => l.capped)) };
   }
 
   if (!(K > 0)) return "input";

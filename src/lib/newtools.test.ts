@@ -3,6 +3,7 @@ import { describe, it, expect } from "vitest";
 import { NDF_CCYS, ndfFair, ndfSettle, ndfValue, ndfYield, yieldGap } from "./ndf";
 import { crossRate, crossVol, impliedCorr, triangular, type TwoWay, crossFormula } from "./cross";
 import { buildVolCurve, type VolNode } from "./volterm";
+import { vannaVolga } from "./vannavolga";
 import { buildStructure, type Dir, type Structure, type StructId, type StructMkt } from "./structures";
 import { addDays, isWeekend, parseIso } from "./dates";
 import { fwd, gkPrice } from "./gk";
@@ -116,7 +117,7 @@ describe("客户结构", () => {
   const flat = (S: number, rd: number, rf: number, T: number, v: number): StructMkt => ({ S, rd, rf, T, sigma: v, vol: () => v });
   const m = flat(7.2, 0.019, 0.043, 0.5, 0.055), F = fwd(m.S, m.rd, m.rf, m.T);
   const smile = pairSmile("USDCNY", { S: 7.2, rd: 0.019, rf: 0.043, T: 0.5, sigma: 0.055, rr25: 0.008, bf25: 0.003 })!;
-  const sm: StructMkt = { ...m, vol: smile.vol };
+  const sm: StructMkt = { ...m, vol: smile.vol, vv: vannaVolga({ ...m, smile }) };
   const ok = (x: ReturnType<typeof buildStructure>): Structure => { expect(typeof x, String(x)).toBe("object"); return x as Structure; };
   const CASES: [StructId, Dir, number, number][] = [
     ["range", "buy", F * 1.01, NaN], ["range", "sell", F * 0.99, NaN], ["participating", "buy", F * 1.01, NaN], ["participating", "sell", F * 0.99, NaN],
@@ -144,6 +145,16 @@ describe("客户结构", () => {
   it("敲出远期:买方拿到比远期低的价,卖方拿到比远期高的价", () => {
     expect(ok(buildStructure("ko-forward", "buy", m, NaN, 7.6)).solved).toBeLessThan(F);
     expect(ok(buildStructure("ko-forward", "sell", m, NaN, 6.8)).solved).toBeGreaterThan(F);
+  });
+  it("敲出远期计入微笑:执行价是两个不触碰价之比,同时给出只用 ATM 波动率的执行价;障碍推远仍是远期", () => {
+    for (const [dir, B, far] of [["buy", 7.6, 7.2 * 4], ["sell", 6.8, 7.2 / 4]] as const) {
+      const r = ok(buildStructure("ko-forward", dir, sm, NaN, B)), plain = ok(buildStructure("ko-forward", dir, m, NaN, B));
+      expect(r.flat).toBeCloseTo(plain.solved, 12); expect(r.capped).toBe(false); expect(Math.sign(r.solved - F)).toBe(Math.sign(plain.solved - F));
+      expect(r.solved).toBeCloseTo(sm.vv!.noTouch(B, "for").price / sm.vv!.noTouch(B).price, 12);
+      expect(r.legs.map((l) => l.price)).toEqual(r.legs.map((l) => sm.vv!.barrier(l.cp, dir === "buy" ? "up" : "down", "out", { K: r.solved, B }).price));
+      expect(Math.abs(r.solved - plain.solved)).toBeGreaterThan(0.005); // 美元看涨贵 0.8 个波动率时,执行价差 50 pips 以上
+      expect(ok(buildStructure("ko-forward", dir, sm, NaN, far)).solved).toBeCloseTo(F, 5);
+    }
   });
   it("到期实际汇率:保护价以外锁定,融资腿以内锁定,中间随市", () => {
     const r = ok(buildStructure("range", "buy", sm, F * 1.01));

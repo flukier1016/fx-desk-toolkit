@@ -4,10 +4,11 @@
  */
 import { describe, it, expect } from "vitest";
 import fx from "./published.fixture.json";
-import { gk, gkPrice, strikeFromDelta, deltaIn, type CP, type DeltaConv, type GKInputs } from "./gk";
+import { atmStrike, gk, gkPrice, strikeFromDelta, deltaIn, type CP, type DeltaConv, type GKInputs } from "./gk";
 import { cashDigital, assetDigital, oneTouch, noTouch, doubleNoTouch, type PayTiming } from "./digital";
 import { barrierPrice, type InOut, type UpDown } from "./barrier";
 import { sabrVol } from "./sabr";
+import { vannaVolga } from "./vannavolga";
 import { Phi } from "./norm";
 
 type Cell = string | number | null;
@@ -53,6 +54,25 @@ describe("数字、触碰、双边", () => {
   it("36 个 double-no-touch / double-one-touch", () => check(rowsOf(fx.doubleTouch), (r) => {
     const dnt = doubleNoTouch(r.S, r.L, r.U, r.rd, r.rf, r.vol, r.T);
     return [{ got: r.cash * (r.product === "double_no_touch" ? dnt : Math.exp(-r.rd * r.T) - dnt), ref: r.value, tol: r.tol }];
+  }));
+});
+
+describe("vanna-volga", () => {
+  /** 三只对冲香草:25Δ 看跌、零 delta 跨式、25Δ 看涨;行权价按各自的波动率反解 */
+  const hedges = (m: { S: number; rd: number; rf: number; T: number }, conv: DeltaConv, p: number, a: number, c: number) => {
+    const at = (cp: CP, v: number) => strikeFromDelta(cp, 0.25, m.S, m.rd, m.rf, v, m.T, conv);
+    return [{ label: "25ΔP", strike: at("put", p), sigma: p }, { label: "ATM", strike: atmStrike("dns", m.S, m.rd, m.rf, a, m.T), sigma: a }, { label: "25ΔC", strike: at("call", c), sigma: c }];
+  };
+  it("QuantLib 的 60 个普通敲出、敲入", () => check(rowsOf(fx.vannaVolga), (r) => [
+    { got: vannaVolga({ ...mkt(r), sigma: r.volA, smile: { rows: hedges(mkt(r), "forward", r.volP, r.volA, r.volC), vol: () => r.volK } }).barrier(r.cp, r.ud, r.io, { K: r.K, B: r.B }).price, ref: r.value, tol: r.tol }]));
+  it("Bisesti–Castagna–Mercurio 的 EURUSD 算例:理论价和三只对冲香草的名义(1 亿一张)", () => check(rowsOf(fx.vvHedge), (r) => {
+    const { T } = r, m = { S: r.S, rd: -Math.log(r.dfd) / T, rf: -Math.log(r.dff) / T, T }, k = { K: r.K, B: r.B }, c = r.atm + r.bf + r.rr / 2, rows = hedges(m, "spot", c - r.rr, r.atm, c);
+    const vv = vannaVolga({ ...m, sigma: r.atm, smile: { rows, vol: () => r.atm } }), q = vv.barrierHedge(r.cp, r.ud, "out", k);
+    const cost = q.reduce((a, l) => a + l.qty * (gkPrice(l.cp, { ...m, K: l.K, sigma: l.sigma }) - gkPrice(l.cp, { ...m, K: l.K, sigma: r.atm })), 0), { flat, weight } = vv.barrier(r.cp, r.ud, "out", k);
+    return [
+      { got: flat, ref: r.bs, tol: 5.1e-5 }, { got: cost * weight, ref: r.adj, tol: 1.1e-4 }, // 原文没印权重,只说通常用存活概率
+      ...[r.hedgeP, r.hedgeA, r.hedgeC].map((ref, i) => ({ got: q[i].qty * 1e8, ref, tol: 0.005 * Math.abs(ref) })), // 年化期限没印,按 0.5 和 0.25 年能对到千分之五
+    ];
   }));
 });
 

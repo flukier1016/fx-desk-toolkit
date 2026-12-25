@@ -1,4 +1,4 @@
-/** 障碍期权:8 种组合、返还金、连续或离散(BGK)监控,附希腊字母和价格随即期的曲线 */
+/** 障碍期权:8 种组合、返还金、连续或离散(BGK)监控。价格按 vanna-volga 计入微笑,希腊字母和曲线按 ATM 波动率 */
 import { useEffect, useMemo, useState } from "react";
 import { useMarket, usePairParam } from "../state/useMarket";
 import { isRecord, load, num, oneOf, save } from "../state/store";
@@ -6,8 +6,10 @@ import { pairConv } from "../lib/conventions";
 import { marketErrors } from "../lib/marketState";
 import { barrierGreeks, barrierPrice, bgkAdjustedBarrier, type InOut, type UpDown } from "../lib/barrier";
 import { gkPrice, type CP } from "../lib/gk";
+import { pairSmile } from "../lib/surface";
+import { vannaVolga } from "../lib/vannavolga";
 import { fmt, fmtPct, fmtSigned } from "../lib/format";
-import { Card, Errors, Field, Note, Row, Seg } from "../components/ui";
+import { Card, Errors, Field, Note, Row, Seg, SmileNote, Table } from "../components/ui";
 import { Legend, LineChart } from "../components/chart";
 
 type Mon = "continuous" | "discrete";
@@ -22,7 +24,7 @@ const parse = (r: unknown): Saved | null => isRecord(r) ? {
 
 export default function BarrierPricer() {
   const { mkt } = useMarket();
-  const { S, rd, rf, sigma, T, notional } = mkt;
+  const { S, rd, rf, sigma, T, rr25, bf25, notional } = mkt;
   const conv = pairConv(mkt.pair), prec = conv.spotPrecision, step = String(10 ** -prec);
 
   const [init] = useState(() => load(KEY, parse, EMPTY));
@@ -49,16 +51,17 @@ export default function BarrierPricer() {
   if (S > 0 && B > 0 && (ud === "down" ? B >= S : B <= S)) errs.push(`${ud === "down" ? "向下障碍要低于" : "向上障碍要高于"}即期,否则合约起始就已触碰`);
   const ok = errs.length === 0;
 
+  const smile = useMemo(() => pairSmile(mkt.pair, { S, rd, rf, T, sigma, rr25, bf25 }), [mkt.pair, S, rd, rf, T, sigma, rr25, bf25]);
   const r = useMemo(() => {
     if (!ok) return null;
-    const c = { S, K, B, rd, rf, sigma, T, rebate }, vanilla = gkPrice(cp, c);
-    const bare = { ...c, rebate: 0 };
+    const c = { S, K, B, rd, rf, sigma, T, rebate }, vv = smile && vannaVolga({ S, rd, rf, sigma, T, smile });
+    const g = barrierGreeks(cp, ud, io, c, obs), bare = (x: InOut) => vv?.barrier(cp, ud, x, { K, B }, obs).price ?? barrierPrice(cp, ud, x, { ...c, rebate: 0 }, obs);
     return {
-      g: barrierGreeks(cp, ud, io, c, obs), vanilla,
-      ki: barrierPrice(cp, ud, "in", bare, obs), ko: barrierPrice(cp, ud, "out", bare, obs),
-      adj: obs ? bgkAdjustedBarrier(B, S, sigma, T, obs) : B,
+      g, ...(vv?.barrier(cp, ud, io, { K, B, rebate }, obs) ?? { flat: g.price, price: g.price, weight: NaN, capped: false }),
+      vanilla: gkPrice(cp, { ...c, sigma: smile ? smile.vol(K) : sigma }), ki: bare("in"), ko: bare("out"),
+      hedge: vv?.barrierHedge(cp, ud, io, { K, B, rebate }, obs) ?? [], adj: obs ? bgkAdjustedBarrier(B, S, sigma, T, obs) : B,
     };
-  }, [ok, S, K, B, rd, rf, sigma, T, rebate, cp, ud, io, obs]);
+  }, [ok, smile, S, K, B, rd, rf, sigma, T, rebate, cp, ud, io, obs]);
 
   const dt = sigma * Math.sqrt(T / m), tight = mon === "discrete" && ok && Math.abs(Math.log(B / S)) < 1.5 * dt;
   const name = `${ud === "down" ? "Down" : "Up"}-and-${io === "out" ? "Out" : "In"} ${cp === "call" ? "Call" : "Put"}`;
@@ -95,28 +98,41 @@ export default function BarrierPricer() {
       </Card>
 
       <Card title={name}>
-        <Row k="期权价" hint={`${conv.quote} / 1 ${conv.base}`} v={px(r?.g.price)} tone="gold" />
-        <Row k={`总价 ${conv.quote}`} hint={`名义 ${fmt(notional, 0)} ${conv.base}`} v={px(r ? r.g.price * notional : NaN, 2)} tone="gold" />
-        <Row k="占香草" hint={`香草 ${px(r?.vanilla)}`} v={fmtPct(r ? r.g.price / r.vanilla : NaN, 2)} />
+        <Row k="期权价" hint={`${conv.quote} / 1 ${conv.base}`} v={px(r?.price)} tone="gold" />
+        <Row k={`总价 ${conv.quote}`} hint={`名义 ${fmt(notional, 0)} ${conv.base}`} v={px(r ? r.price * notional : NaN, 2)} tone="gold" />
+        <Row k="理论价 TV" hint="只用 ATM 波动率" v={px(r?.flat)} />
+        <Row k="占香草" hint={`香草 ${px(r?.vanilla)}`} v={fmtPct(r ? r.price / r.vanilla : NaN, 2)} />
         <Row k="Delta 即期" v={fmtPct(r?.g.delta ?? NaN, 2)} />
         <Row k="Gamma" hint={`S 动 1%,delta 变 ${fmtPct(r ? r.g.gamma * S * 0.01 : NaN, 2)}`} v={px(r?.g.gamma, 4)} />
         <Row k="Vega" hint="每 1% 波动率" v={px(r?.g.vegaPct)} />
         {obs && <Row k="修正后障碍" hint={`平移 ${fmtSigned(r ? (r.adj - B) * conv.pipFactor : NaN, 1)} pips`} v={px(r?.adj, prec + 1)} />}
         <Row k="敲入 + 敲出" hint="应等于香草" v={`${px(r?.ki)} + ${px(r?.ko)}`} tone={r && Math.abs(r.ki + r.ko - r.vanilla) < 1e-9 * S ? "pos" : r ? "neg" : undefined} />
+        <Note>价格用 vanna-volga 计入微笑,是近似价;希腊字母按 ATM 波动率算。</Note>
+        {r?.capped && <Note><b className="text-crimson">微笑修正越过了无套利边界,价格停在边界上,只作参考。</b></Note>}
+        {ok && <SmileNote smile={smile} />}
         {tight && <p role="status" className="mt-3 text-xs text-crimson">障碍离现价不到 1.5 个观察间隔的标准差,BGK 近似在这里不可靠。</p>}
       </Card>
 
       <Card title="价格随即期变化" className="lg:col-span-2">
         {curves && (
           <>
-            <Legend items={[{ color: "gold", label: name }, { color: "steel", label: "同条款香草", dash: true }]} />
+            <Legend items={[{ color: "gold", label: `${name}(TV)` }, { color: "steel", label: "同条款香草(TV)", dash: true }]} />
             <LineChart label={`${name} 与同条款香草的价格随即期变化`} includeZero
               series={[{ pts: curves.bar, color: "gold", label: "障碍" }, { pts: curves.van, color: "steel", dash: true, label: "香草" }]}
               marks={[{ x: S, label: `S ${fmt(S, prec)}`, color: "cloud" }, { x: K, label: `K ${fmt(K, prec)}`, color: "steel" }, { x: B, label: `B ${fmt(B, prec)}`, color: "crimson" }]}
+              dots={smile && r ? [{ x: S, y: r.price, color: "crimson", label: `计入微笑 ${fmt(r.price, S > 20 ? 2 : 4)}` }] : []}
               xFmt={(x) => fmt(x, Math.min(prec, 3))} yFmt={(y) => fmt(y, S > 20 ? 2 : 4)} />
           </>
         )}
       </Card>
+
+      {r && r.hedge.length > 0 && (
+        <Card title="用三只香草复制波动率风险" className="lg:col-span-2">
+          <Table label="复制组合" className="min-w-0" head={["香草", "行权价", "市场 σ", `名义 ${conv.base}`]} rows={r.hedge.map((l) => ({ key: l.label, cells: [
+            `${l.qty < 0 ? "卖" : "买"} ${l.label}`, fmt(l.K, prec), fmtPct(l.sigma, 2), fmt(Math.abs(l.qty) * notional, 0)] }))} />
+          <Note>照表买卖,得到的 vega、vanna、volga 与持有这张合约相同;要对冲就反着做。</Note>
+        </Card>
+      )}
     </div>
   );
 }

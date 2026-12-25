@@ -5,7 +5,7 @@ import { Phi, PhiInv } from "./norm";
 import { gk, gkPrice, strikeFromDelta, atmStrike, vanna, impliedVol, fwd, type GKInputs } from "./gk";
 import { smileNodes } from "./smile";
 import { barrierPrice, knockIn, knockOut } from "./barrier";
-import { cashDigital, doubleNoTouch, oneTouch, noTouch } from "./digital";
+import { cashDigital, doubleNoTouch, oneTouch, noTouch, smileDigital } from "./digital";
 import { forwardRate, impliedRd } from "./cip";
 import { priceStrategy } from "./strategy";
 import { sabrVol, calibrateSabr } from "./sabr";
@@ -15,6 +15,7 @@ import { buildVolCurve } from "./volterm";
 import { buildStructure } from "./structures";
 import { crossRate } from "./cross";
 import { ndfFair, ndfYield } from "./ndf";
+import { vannaVolga } from "./vannavolga";
 
 export interface CheckResult { name: string; pass: boolean; detail: string; }
 
@@ -96,5 +97,11 @@ export function runSelfTests(): CheckResult[] {
   { const e = { base: "EUR", quote: "USD", bid: 1.08, ask: 1.0802 }, c = { base: "USD", quote: "CNH", bid: 7.21, ask: 7.2105 };
     out.push(ok("交叉盘:倒过来报,买卖价互为倒数", crossRate(e, c, "EUR", "CNH")!.bid * crossRate(c, e, "CNH", "EUR")!.ask - 1, 1e-14)); }
   out.push(ok("NDF:公允价 ⇄ 隐含收益率往返", ndfYield(7.2, ndfFair(7.2, 0.019, 0.043, 91, "ACT/365"), 0.043, 91, "ACT/365") - 0.019, 1e-13));
+  // 25、26:微笑修正
+  { const m = { S: 1.30265, rd: 0.0039788, rf: 0.0009418, sigma: 0.09525, T: 2 }, [vP, vC] = [0.10891, 0.09197], K = (cp: "call" | "put", v: number) => strikeFromDelta(cp, 0.25, m.S, m.rd, m.rf, v, m.T, "forward");
+    const rows = [{ label: "25ΔP", strike: K("put", vP), sigma: vP }, { label: "ATM", strike: atmStrike("dns", m.S, m.rd, m.rf, m.sigma, m.T), sigma: m.sigma }, { label: "25ΔC", strike: K("call", vC), sigma: vC }];
+    out.push(ok("QuantLib 障碍的 vanna-volga 修正价 = 0.253767", vannaVolga({ ...m, smile: { rows, vol: () => 0.09261 } }).barrier("put", "up", "out", { K: 1.56345, B: 1.6 }).price - 0.253767, 1e-5)); }
+  { const vol = (K: number) => 0.055 + 0.1 * Math.log(K / 7.2), h = 1e-4, at = (K: number) => gkPrice("call", { ...b, K, sigma: vol(K) });
+    out.push(ok("微笑上的数字 = 无限窄的看涨价差", smileDigital("call", b, vol) - (at(b.K - h) - at(b.K + h)) / (2 * h), 1e-6)); }
   return out;
 }

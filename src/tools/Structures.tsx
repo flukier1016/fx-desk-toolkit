@@ -2,13 +2,14 @@
 import { useEffect, useMemo, useState } from "react";
 import { buildStructure, STRUCT_ERRORS, type Dir, type StructId } from "../lib/structures";
 import { pairSmile } from "../lib/surface";
+import { vannaVolga } from "../lib/vannavolga";
 import { fwd } from "../lib/gk";
 import { useMarket } from "../state/useMarket";
 import { isRecord, load, num, oneOf, save } from "../state/store";
 import { pairConv } from "../lib/conventions";
 import { marketErrors } from "../lib/marketState";
 import { fmt, fmtPct } from "../lib/format";
-import { Btn, Card, Errors, Field, Note, Row, Seg, Select, Table } from "../components/ui";
+import { Btn, Card, Errors, Field, Note, Row, Seg, Select, SmileNote, Table } from "../components/ui";
 import { Legend, LineChart } from "../components/chart";
 
 const KINDS: { value: StructId; label: string; about: string }[] = [
@@ -42,7 +43,7 @@ export default function Structures() {
   const smile = useMemo(() => pairSmile(mkt.pair, { S, rd, rf, T, sigma, rr25, bf25 }), [mkt.pair, S, rd, rf, T, sigma, rr25, bf25]);
   const errs = marketErrors(mkt, ["rr25", "bf25"]);
   if (errs.length === 0 && !smile) errs.push("微笑页的 RR/BF 推不出正常的微笑,先去那边修正");
-  const st = errs.length || !smile ? null : buildStructure(id, dir, { S, rd, rf, T, sigma, vol: smile.vol }, K, id === "ko-forward" ? B : cap);
+  const st = errs.length || !smile ? null : buildStructure(id, dir, { S, rd, rf, T, sigma, vol: smile.vol, vv: vannaVolga({ S, rd, rf, T, sigma, smile }) }, K, id === "ko-forward" ? B : cap);
   if (typeof st === "string") errs.push(STRUCT_ERRORS[st]);
   const r = st && typeof st === "object" ? st : null;
 
@@ -73,16 +74,18 @@ export default function Structures() {
         <Row k={id === "participating" ? "参与率" : id === "ko-forward" ? "执行汇率" : `卖出${fin}的行权价`} v={r ? (id === "participating" ? fmtPct(r.solved, 1) : fmt(r.solved, prec)) : "—"} tone="gold" />
         <Row k="普通远期" v={fmt(F, prec)} />
         {id === "ko-forward"
-          ? <><Row k="未敲出时比远期" v={r ? pips(better(r.solved)) : "—"} tone="pos" /><Row k="敲出后" v="按市价换汇" tone="neg" /></>
+          ? <><Row k="未敲出时比远期" v={r ? pips(better(r.solved)) : "—"} tone="pos" /><Row k="敲出后" v="按市价换汇" tone="neg" /><Row k="只用 ATM 波动率的执行汇率" v={fmt(r?.flat ?? NaN, prec)} /></>
           : <><Row k={id === "seagull" ? "封顶价以内最差" : "最差汇率"} hint={r ? `比远期${pips(better(K))}` : undefined} v={r ? fmt(K, prec) : "—"} />
             <Row k="最好汇率" hint={id !== "participating" && r ? `比远期${pips(better(r.solved))}` : undefined} v={r ? (id === "participating" ? "随行情,不封顶" : fmt(r.solved, prec)) : "—"} tone="pos" /></>}
         <Row k="期初净权利金" v={r ? `${fmt(r.net * notional, 2)} ${c.quote}` : "—"} />
-        <Note>{id === "ko-forward" ? "两条障碍腿都用 ATM 波动率,没有做微笑修正,只作参考。" : smile && !smile.exact ? <b className="text-crimson">微笑页的 RR/BF 超出 SABR 能表达的形状,这里的波动率只是近似。</b> : "各腿波动率取自微笑页的报价;这是没有利润加点的中间价。"}</Note>
+        <Note>{id === "ko-forward" ? "障碍腿用 vanna-volga 计入微笑页的报价,是近似价;" : "各腿波动率取自微笑页的报价;"}这是没有利润加点的中间价。</Note>
+        {smile && <SmileNote smile={smile} />}
+        {r?.capped && <Note><b className="text-crimson">微笑修正越过了无套利边界,执行汇率只作参考。</b></Note>}
       </Card>
 
       <Card title="拆成期权腿">
         <Table label="期权腿" className="min-w-[19rem]" head={["客户", "行权价", "名义", "σ", `单价 ${c.quote}`]} rows={(r?.legs ?? []).map((l, i) => ({ key: String(i), cells: [
-          `${l.qty > 0 ? "买" : "卖"}${l.cp === "call" ? "看涨" : "看跌"}${l.B ? "(敲出)" : ""}`, fmt(l.K, prec), fmtPct(Math.abs(l.qty), 1), fmtPct(l.sigma, 2), fmt(l.price, prec + 1)] }))} />
+          `${l.qty > 0 ? "买" : "卖"}${l.cp === "call" ? "看涨" : "看跌"}${l.B ? "(敲出)" : ""}`, fmt(l.K, prec), fmtPct(Math.abs(l.qty), 1), Number.isFinite(l.sigma) ? fmtPct(l.sigma, 2) : "微笑", fmt(l.price, prec + 1)] }))} />
         {!r && <p className="py-6 text-center text-xs text-slate2">输入修正后显示。</p>}
         <Note>价格以 {c.quote} 计、每 1 {c.base};银行是对手方,方向相反。</Note>
       </Card>

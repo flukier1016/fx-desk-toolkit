@@ -129,9 +129,9 @@ describe("约定注册表", () => {
 });
 
 describe("浏览器自检器(同源不变量)", () => {
-  it("24 项全部通过", () => {
+  it("26 项全部通过", () => {
     const r = runSelfTests();
-    expect(r.length).toBe(24);
+    expect(r.length).toBe(26);
     for (const c of r) expect(c.pass, c.name).toBe(true);
   });
 });

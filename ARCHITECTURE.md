@@ -22,7 +22,7 @@
 ```
 L4  UI 工具页       src/tools/*.tsx          一个工具=一个文件,只做展示与交互
 L3  状态层          src/state/*                全局市场参数(Context)、localStorage 读写
-L2  市场域引擎      src/lib/{conventions,smile,surface,sabr,cip,strategy,structures,ladder,pnl,book,
+L2  市场域引擎      src/lib/{conventions,smile,surface,sabr,vannavolga,cip,strategy,structures,ladder,pnl,book,
                              ndf,cross,volterm,ladders,calendar,holidays,dates,clock,marketState,…}.ts
 L1  模型层          src/lib/{gk,barrier,digital}.ts
 L0  数值原语        src/lib/norm.ts           Φ / φ / Φ⁻¹(高精度)
@@ -45,13 +45,13 @@ L0  数值原语        src/lib/norm.ts           Φ / φ / Φ⁻¹(高精度)
 
 | 类型 | 含义 | 例子 |
 |------|------|------|
-| **恒等式** | 数学上必须精确成立的关系 | put-call parity;Δ_pa ≡ Δ_spot − V/S;KI+KO=香草;数字 C+P=e^{−rd·T};OT+NT=e^{−rd·T};策略=Σ腿 |
+| **恒等式** | 数学上必须精确成立的关系 | put-call parity;Δ_pa ≡ Δ_spot − V/S;KI+KO=香草(单一波动率和微笑上都成立);数字 C+P=e^{−rd·T};OT+NT=e^{−rd·T};策略=Σ腿 |
 | **极限/边界** | 参数推到极端时的已知行为 | 障碍远去→香草;S→B 敲出→0;BGK 观察→∞ 收敛连续 |
 | **往返/交叉** | 正反变换复原;与独立算法对拍 | delta→K→delta;CIP 的 F 反推 rd;解析希腊字母 vs 有限差分;rf=0 退化 BS 经典值 10.4506 |
 
 落点在三处:
-- **`src/lib/*.test.ts`**(vitest,339 个用例,含随机参数扫描、409 个公开文献里的印刷值、固定数值断言):CI 和本地都跑;
-- **`src/lib/selftest.ts` + 引擎自检面板**:24 项同源检查在**用户浏览器里**实时跑(右上角"✓ 引擎自检"),让使用者当场确认"这份文件算得对";
+- **`src/lib/*.test.ts`**(vitest,358 个用例,含随机参数扫描、471 个公开文献里的印刷值、固定数值断言):CI 和本地都跑;
+- **`src/lib/selftest.ts` + 引擎自检面板**:26 项同源检查在**用户浏览器里**实时跑(右上角"✓ 引擎自检"),让使用者当场确认"这份文件算得对";
 - **规矩**:改任何 lib 函数,必须先跑 `npm test`;新模型没配不变量不许合入。
 
 > 不变量覆盖整个参数空间,但拦不住“整体反号”“漏乘名义”这类错误:审查时植入 31 个这样的错误,只靠不变量放过了 26 个。所以另配公开文献的印刷值和固定数值断言(`published.test.ts`、`golden.test.ts`)。
@@ -127,8 +127,16 @@ L0  数值原语        src/lib/norm.ts           Φ / φ / Φ⁻¹(高精度)
 ## 7. 边界与已知取舍
 
 - 期权模型为 **GK 闭式解 + SABR(Hagan 近似,β=1)微笑**;未实现美式/局部波动率/SABR 精确 PDE。深度实值处 vega→0,σ 不可辨识——**价格才是良态不变量**(方法论教训,见 engine3.test.ts)。
+- 障碍、触碰、双边不触碰和敲出远期用 **vanna-volga** 计入微笑,是交易台常用的近似,不是模型价;希腊字母仍按 ATM 波动率算。拿 Heston 和局部波动率两个完整模型的中点当参照(8 个市场、673 个价格,`vannavolga.test.ts`),平均误差如下;两个模型自己也有分歧,一并列出:
+
+  | | 只用 ATM 波动率 | 计入微笑 | 两个模型差的一半 |
+  |---|---|---|---|
+  | 不触碰(占赔付) | 3.2% | 1.4% | 1.4% |
+  | 普通敲出(占名义) | 9.8 bp | 2.5 bp | 2.5 bp |
+  | 反向敲出(占名义) | 25 bp | 8.7 bp | 4.9 bp |
+  | 敲出远期的执行价(占现价) | 47 bp | 21 bp | 22 bp |
 - 触碰期权的赔付可选到期付或触碰当时付;障碍期权的返还金,敲出类在碰到时付,敲入类在到期付。
-- 微笑的 25Δ BF 可按市场宽跨或两翼均值报;10Δ BF 只按两翼均值,不参与校准。敲出远期的障碍腿只用 ATM 波动率,没有微笑修正。
+- 微笑的 25Δ BF 可按市场宽跨或两翼均值报;10Δ BF 只按两翼均值,不参与校准。
 - 时钟用浏览器自带的时区数据换算,夏令时自动切换。
 - 期限 T 用年化数字 + 速选;起息日页另有 10 个币种的假日表,到 2027-12-31 为止,`holidays.ts` 每年要更新。
 - 所有输出**教育与自查用途**,非投资建议,以台子系统为准。

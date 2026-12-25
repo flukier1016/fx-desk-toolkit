@@ -85,7 +85,7 @@ describe("恒等式", () => {
     }
   });
   it("敲入 + 敲出 = 微笑上的香草(离散监控也成立)", () => {
-    for (const s of SETS) each(s, (cp, ud, K, B) => {
+    for (const s of [...SETS, ...WIDE]) each(s, (cp, ud, K, B) => {
       for (const obs of [undefined, 20]) {
         const [ko, ki] = (["out", "in"] as InOut[]).map((io) => s.vv.barrier(cp, ud, io, { K, B }, obs));
         near(ko.price + ki.price, s.van(cp, K), 1e-13 * s.S); expect(ko.price).toBeGreaterThanOrEqual(0); expect(ki.price).toBeGreaterThanOrEqual(0);
@@ -100,7 +100,7 @@ describe("恒等式", () => {
   });
   it("看涨敲出 − 看跌敲出 = 不触碰(付外币) − K·不触碰(付本币),有一边停在边界上也成立", () => {
     let onEdge = 0;
-    for (const s of SETS) for (const ud of UDS) for (const zb of [0.4, 0.7, 1.5, 2.5]) for (const zk of [-2, -0.8, 0.1, 0.6, 1.8]) {
+    for (const s of [...SETS, ...WIDE]) for (const ud of UDS) for (const zb of [0.4, 0.7, 1.5, 2.5]) for (const zk of [-2, -0.8, 0.1, 0.6, 1.8]) {
       const K = s.at(zk), B = s.at(ud === "up" ? zb : -zb), [c, p] = CPS.map((cp) => s.vv.barrier(cp, ud, "out", { K, B })), a = s.vv.noTouch(B, "for"), n = s.vv.noTouch(B);
       near((c.price - p.price) / s.S, (a.price - K * n.price) / s.S, 1e-8, `${s.S} ${ud} K${K} B${B}`);
       onEdge += +[c, p].some((x, i) => x.price === 0 || Math.abs(x.price - s.van(CPS[i], K)) < 1e-12 * s.S);
@@ -161,6 +161,9 @@ describe("无套利边界", () => {
   it("越界的标记:付外币与付本币一致(容差都是赔付的 1%);只有返还金那张越界,整张也标", () => {
     for (const s of [...SETS, ...WIDE]) for (const z of [-3, -2, -1, -0.5, 0.5, 1, 2, 3]) for (const ccy of CCYS) expect(s.vv.noTouch(s.at(z), ccy).capped).toBe(false);
     for (const ccy of CCYS) expect([-2.2, -2, 1].map((z) => STEEP.vv.noTouch(STEEP.at(z), ccy).capped)).toEqual([true, true, false]);
+    expect(CCYS.map((ccy) => STEEP.vv.noTouch(STEEP.at(-2.4), ccy).capped)).toEqual([true, false]); // 越过多少按赔付金额的百分比算,付外币的要乘即期
+    // 双边:只是被单边的上下限夹住不算,夹它的那个单边自己不可靠才算
+    expect([[1, 1], [2, 0.6], [2, 2]].map(([a, b]) => STEEP.vv.doubleNoTouch(STEEP.at(-a), STEEP.at(b)).capped)).toEqual([false, true, true]);
     const c = { K: STEEP.at(-2), B: STEEP.at(-2) }; expect(STEEP.vv.barrier("put", "down", "out", c).capped).toBe(false); expect(STEEP.vv.barrier("put", "down", "out", { ...c, rebate: 0.5 }).capped).toBe(true);
   });
   it("障碍越远,触碰越便宜;远期离现价好几个标准差时也一样", () => {

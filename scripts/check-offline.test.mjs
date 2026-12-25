@@ -1,11 +1,11 @@
 /** 断网自检脚本自己的判定:用一个假 Chrome 摆出各种情形。
  *  页面完整就采用,不管退出码;不完整只重开一次;自检、工具数、单个工具的判定都不能放松 */
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const at = (p) => fileURLToPath(new URL(p, import.meta.url));
 const ids = [...readFileSync(at("../src/App.tsx"), "utf8").matchAll(/^\s*\{ id: "([\w-]+)"/gm)].map((m) => m[1]);
@@ -24,12 +24,16 @@ exit 0
 
 let dir;
 const put = (name, text) => writeFileSync(join(dir, name), text);
-const check = (env = {}) => { const r = spawnSync(process.execPath, [at("./check-offline.mjs"), join(dir, "dist.html")], { env: { ...process.env, CHROME: join(dir, "chrome"), FAKE_DIR: dir, ...env }, encoding: "utf8" }); return { code: r.status, text: r.stdout + r.stderr, opened: readdirSync(dir).filter((f) => f.startsWith("hit-")).length }; };
+const check = (env = {}) => { const r = spawnSync(process.execPath, [at("./check-offline.mjs"), join(dir, "dist.html")], { env: { ...process.env, CHROME: join(dir, "chrome"), FAKE_DIR: dir, ...env }, encoding: "utf8", timeout: 20_000, killSignal: "SIGKILL" }); return { code: r.status, text: r.stdout + r.stderr, opened: readdirSync(dir).filter((f) => f.startsWith("hit-")).length }; };
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "fx-fake-chrome-"));
   writeFileSync(join(dir, "chrome"), FAKE, { mode: 0o755 }); put("dist.html", "<html></html>"); put("home", home()); for (const id of ids) put(id, page(id));
 });
-afterEach(() => rmSync(dir, { recursive: true, force: true }));
+/** 假 Chrome 开头加这一段就会卡死,并记下自己的进程号 */
+const stuck = (when) => put("chrome", FAKE.replace("#!/bin/sh\n", () => `#!/bin/sh\ntrap "" TERM INT\necho $$ >> "$FAKE_DIR/pids"\ncase "$*" in ${when}) while :; do sleep 0.05; done;; esac\n`));
+const pids = () => { try { return readFileSync(join(dir, "pids"), "utf8").trim().split("\n").map(Number); } catch { return []; } };
+const alive = () => pids().filter((p) => { try { process.kill(p, 0); return true; } catch { return false; } });
+afterEach(() => { for (const p of alive()) process.kill(p, "SIGKILL"); rmSync(dir, { recursive: true, force: true }); });
 
 describe.skipIf(process.platform === "win32")("断网自检的判定", () => {
   it("一切正常:通过,每页只开一次", () => { const r = check(); expect(r.text).toContain(`${ids.length} 个工具都能渲染,引擎自检 24/24`); expect([r.code, r.opened]).toEqual([0, ids.length + 1]); });
@@ -47,12 +51,16 @@ describe.skipIf(process.platform === "win32")("断网自检的判定", () => {
     put("dist.html", `<html><style>a{background:url("data:image/svg+xml,x")} b{fill:url(#g)}</style><script>const s = "https://x.test/a.js";</script></html>`); expect(check().code).toBe(0); // 内嵌的不算,脚本里的字符串也不算
   });
   it("环境变量 CHROME 写错:报错,不悄悄换成系统的 Chrome", () => { const r = check({ CHROME: join(dir, "nope") }); expect(r.text).toContain("CHROME 指的文件不存在"); expect(r.code).toBe(1); });
-  it("Chrome 卡死、不理会 SIGTERM:到时限强制结束;报错退出时不留下浏览器和临时目录", () => {
-    const tmp = join(dir, "tmp"); mkdirSync(tmp);
-    put("chrome", FAKE.replace("#!/bin/sh\n", '#!/bin/sh\ntrap "" TERM\necho $$ >> "$FAKE_DIR/pids"\ncase "$*" in *#*) while :; do sleep 0.05; done;; esac\n'));
+  it("Chrome 卡死、不理会 SIGTERM:到时限强制结束;报错退出时不留下浏览器和临时目录", async () => {
+    const tmp = join(dir, "tmp"); mkdirSync(tmp); stuck("*#*");
     const r = check({ OFFLINE_TIMEOUT: "400", TMPDIR: tmp }); expect(r.text).toContain("两次都没有输出完整的页面"); expect(r.code).toBe(1);
-    expect(readdirSync(tmp)).toEqual([]);
-    const alive = readFileSync(join(dir, "pids"), "utf8").trim().split("\n").filter((p) => { try { process.kill(Number(p), 0); return true; } catch { return false; } }); expect(alive).toEqual([]);
+    expect(readdirSync(tmp)).toEqual([]); expect(pids().every((x) => x > 0) && pids().length >= 4).toBe(true); await vi.waitFor(() => expect(alive()).toEqual([]));
+  });
+  it("中途 Ctrl+C:还开着的浏览器和临时目录一并清掉", async () => {
+    const tmp = join(dir, "tmp"); mkdirSync(tmp); stuck("*");
+    const p = spawn(process.execPath, [at("./check-offline.mjs"), join(dir, "dist.html")], { env: { ...process.env, CHROME: join(dir, "chrome"), FAKE_DIR: dir, TMPDIR: tmp }, stdio: "ignore" }), code = new Promise((done) => p.on("exit", done));
+    try { await vi.waitFor(() => expect(alive()).toHaveLength(1), 20_000); } finally { p.kill("SIGINT"); }
+    expect(await code).toBe(130); expect(readdirSync(tmp)).toEqual([]); await vi.waitFor(() => expect(alive()).toEqual([]));
   });
   it("导航里少了一个登记过的工具:报错,点名", () => { put("home", home("24/24", "pass", ids.slice(1))); const r = check(); expect(r.text).toContain(`少了 ${ids[0]}`); expect(r.code).toBe(1); });
 });

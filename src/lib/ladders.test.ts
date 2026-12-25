@@ -92,6 +92,7 @@ describe("即期阶梯", () => {
       const mk = { ...m, T }, [r] = spotLadder(lines([pos(null)], mk, today, (p) => p.sigma), mk, [0]), t = totalRisk(valueBook([pos(null)], mk, today));
       for (const k of ["pv", "delta", "gamma", "vega", "theta"] as const) near(r[k], t[k], 1e-6 * Math.abs(t[k]), `T ${T} ${k}`);
     }
+    expect(lines([pos(null)], { ...m, T: 0.01 }, today, (p) => p.sigma)[0]).toMatchObject({ days: 3.65, day: addDays(today, 4) }); // 估值用 3.65 天,查曲线取整到第 4 天
   });
   it("今天到期的头寸:曲线在今天没有 σ,笔数照记,各期限点都是有限的数", () => {
     const c = buildVolCurve(today, nodes)!, ls = lines([pos(0, { K: 7 })], m, today, (_, d) => c.vol(d)), rows = pillarLadder(ls, m, today, nodes, c);

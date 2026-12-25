@@ -2,9 +2,15 @@
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>FX 交易台工具箱</title>
+    <!-- 图标内联:单文件拷走后不再引用任何外部文件 -->
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2314202e'/%3E%3Cpath d='M6 9c3 12 17 12 20 0' fill='none' stroke='%23d4a339' stroke-width='3' stroke-linecap='round'/%3E%3Cpath d='M6 25h20' stroke='%236ea8d8' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E" />
+    <script>
+      // 首屏渲染前先定主题,避免闪一下
+      try { var t = localStorage.getItem("fx-theme"); } catch (e) { /* 被禁用 */ }
+      document.documentElement.dataset.theme = t === "dark" || t === "light" ? t : matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+    </script>
   </head>
   <body>
     <div id="root"></div>

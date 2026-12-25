@@ -3,8 +3,7 @@ import { useRef, useState } from "react";
 import { useMarket } from "../state/useMarket";
 import { PAIRS, TENORS, pairConv } from "../lib/conventions";
 import { fmt, fmtPct } from "../lib/format";
-import { copyText } from "./clipboard";
-import { Btn, FlashBtn } from "./ui";
+import { Btn, SaveBtn } from "./ui";
 
 const BOX = "rounded border border-line bg-panel2 px-1.5 py-1 text-xs text-cloud focus:border-gold";
 
@@ -66,7 +65,7 @@ export default function MarketBar() {
         <Num label="名义" title={`名义本金(${conv.base})`} value={mkt.notional} onChange={(v) => setMkt({ notional: v })} w="w-28" step="100000" suffix={conv.base} />
         <div className="ml-auto flex items-center gap-1.5">
           <span role="status" className="text-[11px] text-gold">{msg}</span>
-          <FlashBtn action={() => copyText(exportJson())} done="✓ 已复制" failed="复制失败" title="把市场参数复制成 JSON">导出</FlashBtn>
+          <SaveBtn name={`fx-market-${mkt.pair}`} text={exportJson} title="把市场参数存成 JSON 文件">导出</SaveBtn>
           <Btn onClick={() => fileRef.current?.click()} title="从 JSON 文件读入市场参数">导入</Btn>
           <input ref={fileRef} type="file" accept=".json,application/json" className="hidden" aria-label="选择市场参数 JSON 文件"
             onChange={(e) => { void onFile(e.target.files?.[0]); e.target.value = ""; }} />

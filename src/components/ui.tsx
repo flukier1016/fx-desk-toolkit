@@ -1,6 +1,7 @@
 /** 共享 UI 原子:所有工具页统一使用,保证观感一致。数字格式在 lib/format.ts */
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
-import { copyText } from "./clipboard";
+import { copyText, saveFile } from "./clipboard";
+import { toIso, today } from "../lib/dates";
 
 export type Tone = "pos" | "neg" | "gold";
 const TONE: Record<Tone, string> = { pos: "text-forest", neg: "text-crimson", gold: "text-gold" };
@@ -126,6 +127,9 @@ export function FlashBtn({ action, done = "✓ 已完成", failed = "未成功",
 
 export const CopyBtn = ({ text, disabled, children }: { text: () => string; disabled?: boolean; children: ReactNode }) =>
   <FlashBtn action={() => copyText(text())} done="✓ 已复制" failed="复制失败" disabled={disabled}>{children}</FlashBtn>;
+/** 存成 JSON 文件,和“导入”认的是同一种文件;文件名带上日期 */
+export const SaveBtn = ({ name, text, disabled, title, children }: { name: string; text: () => string; disabled?: boolean; title?: string; children: ReactNode }) =>
+  <FlashBtn action={() => saveFile(`${name}-${toIso(today())}.json`, text())} done="✓ 已存成文件" disabled={disabled} title={title}>{children}</FlashBtn>;
 
 export function Row({ k, v, hint, tone }: { k: ReactNode; v: ReactNode; hint?: ReactNode; tone?: Tone }) {
   return (

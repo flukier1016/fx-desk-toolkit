@@ -9,3 +9,10 @@ export async function copyText(text: string): Promise<boolean> {
   box.select();
   try { return document.execCommand("copy"); } catch { return false; } finally { box.remove(); focused?.focus(); }
 }
+/** 存成文件:只在本机生成,不经过网络 */
+export function saveFile(name: string, text: string): void {
+  const a = document.createElement("a"), url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+  a.href = url; a.download = name;
+  document.body.append(a); a.click(); a.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 10_000); // 立刻收回的话,有的浏览器还没来得及存
+}

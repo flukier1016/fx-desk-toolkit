@@ -9,7 +9,7 @@ import { addDays, parseIso, toIso, today } from "../lib/dates";
 import { bucketRisk, parseBook, totalRisk, valueBook, type Position, type Risk } from "../lib/book";
 import type { CP } from "../lib/gk";
 import { fmt, fmtPct, fmtSigned, plain, toTsv } from "../lib/format";
-import { Btn, Card, CopyBtn, DateField, Errors, Field, Note, RemoveBtn, Row, Seg, type Tone } from "../components/ui";
+import { Btn, Card, CopyBtn, DateField, Errors, Field, Note, RemoveBtn, Row, SaveBtn, Seg, type Tone } from "../components/ui";
 
 const LOT = 1_000_000;
 const COLS: { k: keyof Risk; label: string; unit: "base" | "quote"; hint?: string }[] = [
@@ -144,7 +144,7 @@ export default function PositionBook() {
 
       <Card title={`明细(${book.length} 笔)`} className="lg:col-span-2" actions={<>
         <CopyBtn text={tsv} disabled={!book.length || !ok}>复制到 Excel</CopyBtn>
-        <CopyBtn text={json} disabled={!book.length}>导出 JSON</CopyBtn>
+        <SaveBtn name="fx-book" text={json} disabled={!book.length}>导出 JSON</SaveBtn>
         <Btn onClick={() => fileRef.current?.click()}>导入 JSON</Btn>
         <input ref={fileRef} type="file" accept=".json,application/json" className="hidden" aria-label="选择头寸簿 JSON 文件" onChange={(e) => { void onFile(e.target.files?.[0]); e.target.value = ""; }} />
         <Btn danger disabled={!book.length} onClick={() => { if (window.confirm(`清空全部 ${book.length} 笔头寸?清空后无法恢复。`)) setBook([]); }}>清空</Btn>

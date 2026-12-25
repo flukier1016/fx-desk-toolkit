@@ -5,8 +5,9 @@ import { useMemo, useState } from "react";
 import { gk, vanna, volga, impliedVol, deltaIn, type CP, type GKInputs } from "../lib/gk";
 import { useMarket, usePairParam } from "../state/useMarket";
 import { pairConv, defaultDelta } from "../lib/conventions";
+import { marketErrors } from "../lib/marketState";
 import { fmt, fmtPct } from "../lib/format";
-import { Btn, Card, Field, FlashBtn, Row, Note, Seg } from "../components/ui";
+import { Btn, Card, Errors, Field, FlashBtn, Row, Note, Seg } from "../components/ui";
 import { LineChart } from "../components/chart";
 
 type Metric = "price" | "delta" | "gamma" | "vega";
@@ -25,12 +26,15 @@ export default function GKPricer() {
   const [metric, setMetric] = useState<Metric>("price");
 
   const inp: GKInputs = useMemo(() => ({ S, K, rd, rf, sigma, T }), [S, K, rd, rf, sigma, T]);
-  const ok = Object.values(inp).every(Number.isFinite) && S > 0 && K > 0 && sigma > 0 && T > 0;
+  const errs = marketErrors(mkt);
+  if (!(K > 0)) errs.push("行权价 K 要填正数");
+  const ok = errs.length === 0;
   const g = useMemo(() => (ok ? gk(cp, inp) : null), [ok, cp, inp]);
   const n = (x: number | null | undefined, d: number) => fmt(x ?? NaN, d);
 
   const [ivPrice, setIvPrice] = usePairParam(() => NaN);
   const iv = useMemo(() => impliedVol(cp, ivPrice, S, K, rd, rf, T), [ivPrice, cp, S, K, rd, rf, T]);
+  const ivAsked = Number.isFinite(ivPrice) && [S, K, T].every((x) => x > 0) && Number.isFinite(rd + rf);
 
   // 画到现价上下 4 个标准差,最窄 4%、最宽 60%
   const pts = useMemo((): [number, number][] => {
@@ -54,6 +58,7 @@ export default function GKPricer() {
           <Btn onClick={() => setK(+S.toFixed(prec))} title="行权价设为即期">= 即期</Btn>
           <Btn onClick={() => g && setK(+g.forward.toFixed(prec))} disabled={!g} title="行权价设为远期(ATMF)">= 远期</Btn>
         </div>
+        <Errors items={errs} />
         <Note>1 {conv.base} = S {conv.quote};价格以 {conv.quote} 计、每 1 {conv.base} 名义,利率为连续复利。</Note>
       </Card>
 
@@ -85,7 +90,7 @@ export default function GKPricer() {
           <Btn onClick={() => g && setIvPrice(+g.price.toFixed(8))} disabled={!g}>填入理论价</Btn>
         </div>
         <div className="mt-3">
-          <Row k="隐含 σ" v={!Number.isFinite(ivPrice) ? "—" : Number.isFinite(iv) ? fmtPct(iv, 3) : "无解:低于内在值或超过上界"} tone={Number.isFinite(ivPrice) && !Number.isFinite(iv) ? "neg" : "gold"} />
+          <Row k="隐含 σ" v={!ivAsked ? "—" : Number.isFinite(iv) ? fmtPct(iv, 3) : "无解:低于内在值或超过上界"} tone={ivAsked && !Number.isFinite(iv) ? "neg" : "gold"} />
         </div>
         <div className="mt-2 flex justify-end">
           <FlashBtn action={() => setMkt({ sigma: +iv.toFixed(8) })} disabled={!(iv > 0)} done="✓ 已写回">写回全局 σ</FlashBtn>
@@ -102,7 +107,7 @@ export default function GKPricer() {
             dots={[{ x: S, y: yNow, label: fmt(yNow, yd + 2), color: "gold" }]}
             xFmt={(x) => fmt(x, Math.min(prec, 3))} yFmt={(y) => fmt(y, yd)}
           />
-        ) : <p className="py-10 text-center text-xs text-crimson">K、S、σ、T 都要为正。</p>}
+        ) : <p className="py-10 text-center text-xs text-slate2">输入修正后显示。</p>}
       </Card>
     </div>
   );

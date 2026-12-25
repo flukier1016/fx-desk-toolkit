@@ -31,11 +31,14 @@ export default function NdfCalc() {
   if (!(days > 0)) errs.push("天数要填正数");
   const ok = errs.length === 0;
   const y = ok ? ndfYield(S, F, usd, days, def.basis) : NaN, gap = ok && onshore > 0 ? yieldGap(F, onshore, S, usd, days, def.basis) : NaN;
+  const posErrs: string[] = [];
+  if (!(K > 0 && notional > 0)) posErrs.push("约定价和名义要填正数");
+  if (!(fix > 0)) posErrs.push("假设的定盘价要填正数");
   const posOk = ok && K > 0 && notional > 0;
 
   const curve = useMemo((): [number, number][] => {
     if (!posOk) return [];
-    const w = Math.max(0.06, 1.4 * Math.abs(Math.log(fix / K)) || 0); // 按比例取点,汇率不会画到零以下
+    const w = fix > 0 ? Math.max(0.06, 1.4 * Math.abs(Math.log(fix / K))) : 0.06; // 按比例取点,汇率不会画到零以下
     return Array.from({ length: 81 }, (_, i) => { const x = K * Math.exp(-w + (2 * w * i) / 80); return [x, ndfSettle(side, notional, K, x)]; });
   }, [posOk, K, notional, side, fix]);
 
@@ -80,12 +83,13 @@ export default function NdfCalc() {
           <Row k="今天的现值" hint="按上面的 NDF" v={posOk ? `${fmtSigned(ndfValue(side, notional, K, F, usd, days), 0)} USD` : "—"} tone="gold" />
           <Row k="按假设定盘结算" v={posOk && fix > 0 ? `${fmtSigned(ndfSettle(side, notional, K, fix), 0)} USD` : "—"} tone={posOk && fix > 0 ? sign(ndfSettle(side, notional, K, fix)) : undefined} />
         </div>
+        <Errors items={posErrs} />
         <Note>结算额 = 名义 ×(1 − K ÷ 定盘价),全部以美元收付,当地货币不交割。</Note>
       </Card>
 
       <Card title="结算额随定盘价变化(USD)" className="md:col-span-2">
         {posOk ? <LineChart label="NDF 结算额" series={[{ pts: curve, color: "gold" }]} signedFill includeZero xFmt={(x) => fmt(x, Math.min(def.prec, 3))} yFmt={(v) => fmtSigned(v, 0)} height={240}
-          marks={[{ x: K, label: `K ${fmt(K, def.prec)}`, color: "steel" }, { x: F, label: `NDF ${fmt(F, def.prec)}`, color: "cloud" }]} /> : <p className="py-10 text-center text-xs text-slate2">约定价和名义要填正数。</p>}
+          marks={[{ x: K, label: `K ${fmt(K, def.prec)}`, color: "steel" }, { x: F, label: `NDF ${fmt(F, def.prec)}`, color: "cloud" }]} /> : <p className="py-10 text-center text-xs text-slate2">输入修正后显示。</p>}
         <Note>定盘:{def.fixing},一般在结算日前两个当地营业日。</Note>
       </Card>
     </div>

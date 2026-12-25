@@ -58,6 +58,7 @@ export default function CipCalc() {
         {mode === "points"
           ? <Field label="市场掉期点(留空 = 理论值)" value={mktPts} onChange={setMktPts} step="1" suffix="pips" placeholder={fmt(pts, 1)} />
           : <Field label="市场远期(留空 = 理论值)" value={mktF} onChange={setMktF} step={String(10 ** -prec)} min={0} placeholder={fmt(F, prec + 1)} />}
+        <Errors items={ok && given && !(Fm > 0) ? ["市场远期要为正"] : []} />
         <Seg label="利率口径" value={quoteStyle} onChange={setStyle} className="my-3" options={[{ value: "mm", label: "货币市场单利" }, { value: "cont", label: "连续复利" }]} />
         <Row k={`隐含 ${c.quote} 利率`} hint={`给定 ${c.base}${quoteStyle === "mm" ? ` · ${bd}` : ""}`} v={fmtPct(show(iRd, bd), 3)} tone="gold" />
         <Row k={`隐含 ${c.base} 利率`} hint={`给定 ${c.quote}${quoteStyle === "mm" ? ` · ${bf}` : ""}`} v={fmtPct(show(iRf, bf), 3)} tone="gold" />

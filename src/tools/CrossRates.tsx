@@ -48,7 +48,11 @@ export default function CrossRates() {
 
   const signs = crossSigns(two(pa, qa), two(pb, qb), base, quote), v1 = qa.vol / 100, v2 = qb.vol / 100, volOk = v1 > 0 && v2 > 0;
   const outVol = volOk && Math.abs(rho) <= 1 ? crossVol(signs, v1, v2, rho) : NaN, outRho = volOk && vx > 0 ? impliedCorr(signs, v1, v2, vx / 100) : NaN;
-  const [vLo, vHi] = [Math.abs(v1 - v2), v1 + v2];
+  const [vLo, vHi] = [Math.abs(v1 - v2), v1 + v2], volErrs: string[] = [];
+  if (!volOk) volErrs.push("两条腿的波动率要填正数");
+  if (mode === "vol" && !(Math.abs(rho) <= 1)) volErrs.push("相关系数要在 −1 到 1 之间");
+  if (mode === "corr" && Number.isFinite(vx) && !(vx > 0)) volErrs.push(`${pair} 的波动率要填正数`);
+  if (mode === "corr" && Math.abs(outRho) > 1) volErrs.push("三个波动率不相容:交叉盘 σ 超出了上面的范围");
 
   const leg = (p: string, q: Quote) => (
     <fieldset key={p} className="min-w-0">
@@ -105,8 +109,7 @@ export default function CrossRates() {
           {mode === "vol" ? <Row k={`${pair} σ`} v={fmtPct(outVol, 2)} tone="gold" /> : <Row k="隐含相关系数" v={fmt(outRho, 3)} tone={Math.abs(outRho) > 1 ? "neg" : "gold"} />}
           <Row k="交叉盘 σ 的可能范围" v={volOk ? `${fmtPct(vLo, 2)} 至 ${fmtPct(vHi, 2)}` : "—"} />
         </div>
-        {mode === "vol" && Math.abs(rho) > 1 && <Errors items={["相关系数要在 −1 到 1 之间"]} />}
-        {mode === "corr" && Math.abs(outRho) > 1 && <Errors items={["三个波动率不相容:交叉盘 σ 超出了上面的范围"]} />}
+        <Errors items={volErrs} />
         <Note>ρ 是 {pa} 与 {pb} 按各自报价方向的收益相关系数;同一期限的三个 ATM 才能放在一起比。</Note>
       </Card>
     </div>

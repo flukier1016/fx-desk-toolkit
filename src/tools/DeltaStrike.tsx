@@ -3,8 +3,9 @@ import { useMemo, useState } from "react";
 import { gk, strikeFromDelta, atmStrike, deltaIn, dnsKind, fwd, type CP } from "../lib/gk";
 import { useMarket, usePairParam } from "../state/useMarket";
 import { pairConv, defaultDelta, CONV_LABEL, CONVS } from "../lib/conventions";
+import { marketErrors } from "../lib/marketState";
 import { fmt, fmtPct } from "../lib/format";
-import { Card, Field, Row, Note, Seg, Btn } from "../components/ui";
+import { Card, Errors, Field, Row, Note, Seg, Btn } from "../components/ui";
 
 const QUICK = [0.1, 0.15, 0.25, 0.35];
 
@@ -17,6 +18,7 @@ export default function DeltaStrike() {
   const [deltaPct, setDeltaPct] = useState(25);
   const [K, setK] = usePairParam((m) => +(m.S * 1.0125).toFixed(pairConv(m.pair).spotPrecision));
 
+  const errs = marketErrors(mkt), deltaOk = deltaPct > 0 && deltaPct < 100;
   const F = fwd(S, rd, rf, T);
   const strikes = useMemo(
     () => CONVS.map((conv) => ({ conv, K: strikeFromDelta(cp, deltaPct / 100, S, rd, rf, sigma, T, conv) })),
@@ -34,6 +36,7 @@ export default function DeltaStrike() {
             options={[{ value: "call", label: `Call 买 ${pc.base}` }, { value: "put", label: `Put 卖 ${pc.base}` }]} />
           <Row k="远期 F" hint={`掉期点 ${fmt((F - S) * pc.pipFactor, 1)}`} v={fmt(F, prec)} />
         </div>
+        <Errors items={errs} />
       </Card>
 
       <Card title="Delta → 行权价">
@@ -45,9 +48,10 @@ export default function DeltaStrike() {
           {strikes.map(({ conv, K: k }) => (
             <Row key={conv} k={CONV_LABEL[conv]} tone={conv === own ? "gold" : undefined}
               hint={conv === own ? `${mkt.pair} 常用` : Number.isFinite(k) && Number.isFinite(ref) ? `差 ${pips(k - ref)} pips` : undefined}
-              v={Number.isFinite(k) ? <button type="button" className="underline decoration-dotted underline-offset-4" title="填到右侧反算" onClick={() => setK(+k.toFixed(prec))}>{fmt(k, prec)}</button> : "够不到"} />
+              v={Number.isFinite(k) ? <button type="button" className="underline decoration-dotted underline-offset-4" title="填到右侧反算" onClick={() => setK(+k.toFixed(prec))}>{fmt(k, prec)}</button> : deltaOk && errs.length === 0 ? "够不到" : "—"} />
           ))}
         </div>
+        <Errors items={deltaOk ? [] : ["Delta 要在 0 到 100% 之间"]} />
         <Note>报价单上的 25Δ 是曲面坐标,不是固定行权价,询价前先对齐约定;PA call 对同一 delta 有两个解,这里取市场惯用的高行权价。</Note>
       </Card>
 
@@ -58,6 +62,7 @@ export default function DeltaStrike() {
           <Row k="期权价" hint={`${pc.quote} / 1 ${pc.base}`} v={fmt(g.price, 6)} />
           <Row k="K / F" v={fmt(K / F, 4)} />
         </div>
+        <Errors items={K > 0 ? [] : ["行权价 K 要填正数"]} />
       </Card>
 
       <Card title="ATM 行权价" className="md:col-span-2">

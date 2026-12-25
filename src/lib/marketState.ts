@@ -31,7 +31,8 @@ export const DEFAULT_MARKET: MarketState = defaultMarket("USDCNY");
 
 const FIELDS = [...PAIR_FIELDS, "T", "notional"] as const;
 const POSITIVE = new Set<string>(["S", "sigma", "T", "notional"]);
-const valid = (k: string, v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && (!POSITIVE.has(k) || v > 0);
+const MAX_T = 100; // 年;再大就是把天数填进了年数
+const valid = (k: string, v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && (!POSITIVE.has(k) || v > 0) && (k !== "T" || v <= MAX_T);
 const isPair = (x: unknown): x is string => typeof x === "string" && PAIRS.some((p) => p.symbol === x);
 
 /** 读回存档或导入文件:逐字段校验,坏字段换回该货币对的默认值并列出名字。
@@ -56,7 +57,7 @@ const LABEL: Record<string, string> = {
 /** 列出不能用的全局参数;extra 里点名本页还要用到的微笑报价 */
 export function marketErrors(m: MarketState, extra: (keyof MarketState)[] = []): string[] {
   return (["S", "rd", "rf", "sigma", "T", "notional", ...extra] as const)
-    .filter((k) => !valid(k, m[k])).map((k) => `${LABEL[k]} 要填${POSITIVE.has(k) ? "正数" : "数字"}`);
+    .filter((k) => !valid(k, m[k])).map((k) => `${LABEL[k]} 要填${k === "T" ? `正数,单位是年,不超过 ${MAX_T}` : POSITIVE.has(k) ? "正数" : "数字"}`);
 }
 
 /** 切换货币对:有记忆就恢复上次的一套参数,没有就用初值;期限和名义保留 */

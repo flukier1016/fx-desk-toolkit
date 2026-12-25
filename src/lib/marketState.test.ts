@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { DEFAULT_MARKET, defaultMarket, sanitizeMarket, parseMarketJson, switchPair, remember } from "./marketState";
+import { DEFAULT_MARKET, defaultMarket, marketErrors, sanitizeMarket, parseMarketJson, switchPair, remember } from "./marketState";
 import { PAIRS, defaultDelta } from "./conventions";
 import { calibrateSabr } from "./sabr";
 import { smileStrikes } from "./smile";
@@ -10,6 +10,11 @@ describe("市场参数的读回与导入", () => {
   it("往返:导出再导入完全一致", () => {
     const m = { ...defaultMarket("USDJPY"), S: 150.12, rd: -0.001, rr25: -0.012, T: 0.5, notional: 5e6 };
     expect(parseMarketJson(JSON.stringify(m))).toEqual({ state: m, fixed: [] });
+  });
+  it("期限填成天数(超过 100 年视为填错):提示、不进存档、不进导入", () => {
+    expect(marketErrors({ ...DEFAULT_MARKET, T: 100 })).toEqual([]);
+    expect(marketErrors({ ...DEFAULT_MARKET, T: 365 })).toHaveLength(1);
+    expect(sanitizeMarket({ ...DEFAULT_MARKET, T: 1e12 }).state.T).toBe(DEFAULT_MARKET.T);
   });
   it("清空输入框后刷新:NaN 存成 null,读回时换成默认值而不是崩页", () => {
     const saved = JSON.parse(JSON.stringify({ ...DEFAULT_MARKET, S: NaN, notional: NaN }));

@@ -1,5 +1,5 @@
 /** 考前速练卡:翻面、标记记住、只练没记住的。← → 切换,空格翻面 */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Btn, Card, Check, Note } from "../components/ui";
 import { load, save } from "../state/store";
 
@@ -200,6 +200,7 @@ export default function Flashcards() {
   const [order, setOrder] = useState(DECK);
   const [idx, setIdx] = useState(0);
   const [flipped, setFlipped] = useState(false);
+  const cardRef = useRef<HTMLButtonElement>(null);
   useEffect(() => save(KEY, known), [known]);
 
   const cards = onlyNew ? order.filter((c) => !known.includes(c.q)) : order;
@@ -212,6 +213,7 @@ export default function Flashcards() {
     setKnown((k) => (ok ? [...new Set([...k, card.q])] : k.filter((q) => q !== card.q)));
     // “只看没记住的”时,记住的这张会从列表里消失,下一张自动补到同一位置
     if (ok && onlyNew) setFlipped(false); else go(1);
+    cardRef.current?.focus(); // 标记按钮随即变灰,焦点不移走会掉到页首
   };
 
   useEffect(() => {
@@ -241,7 +243,7 @@ export default function Flashcards() {
       </div>
 
       {card ? (
-        <button type="button" onClick={() => setFlipped(!flipped)} aria-live="polite"
+        <button ref={cardRef} type="button" onClick={() => setFlipped(!flipped)} aria-live="polite"
           className={`flex min-h-72 w-full flex-col items-center justify-center rounded-xl border bg-panel2 p-6 ${flipped ? "border-gold/60" : "border-line"}`}>
           <span className={`mb-3 text-xs ${flipped ? "text-gold" : "text-slate2"}`}>{flipped ? "答案" : "问题"}</span>
           {flipped

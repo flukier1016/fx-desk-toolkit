@@ -1,8 +1,8 @@
 /** 组合策略:预设或自定义多腿,净权利金、净希腊字母、盈亏平衡点、到期与今日损益曲线 */
 import { useEffect, useMemo, useState } from "react";
 import { useMarket } from "../state/useMarket";
-import { isRecord, load, num, save } from "../state/store";
-import { defaultDelta, pairConv } from "../lib/conventions";
+import { isRecord, load, loadText, num, save } from "../state/store";
+import { defaultDelta, pairConv, PAIRS } from "../lib/conventions";
 import { marketErrors, type MarketState } from "../lib/marketState";
 import { payoffCurve, payoffStats, preset, priceStrategy, valueCurve, type Leg, type PresetId } from "../lib/strategy";
 import { pairSmile } from "../lib/surface";
@@ -12,7 +12,7 @@ import { Btn, Card, Check, CopyBtn, Errors, Field, Note, Row, Select, type Tone 
 import { Legend, LineChart } from "../components/chart";
 
 interface LegRow { id: number; cp: CP; K: number; qty: number; sigmaPct: number }
-interface Saved { pair: string; legs: LegRow[] }
+type Saved = Record<string, LegRow[]>; // 按货币对分开记:行权价量纲不同,切走再切回还是原来那组
 
 const KEY = "fx-strategy-v2", KEY_V1 = "fx-strategy-legs-v1";
 let nextId = 1;
@@ -35,12 +35,13 @@ const presetRows = (id: PresetId, m: MarketState): LegRow[] => {
   const c = pairConv(m.pair);
   return preset(id, m, m.sigma, defaultDelta(c, m.T), c.atm).map((l) => ({ id: nextId++, cp: l.cp, K: +l.K.toFixed(c.spotPrecision), qty: l.qty, sigmaPct: +(l.sigma * 100).toFixed(4) }));
 };
+const parseSaved = (r: unknown): Saved | null =>
+  isRecord(r) ? Object.fromEntries(PAIRS.filter((p) => Array.isArray(r[p.symbol])).map((p) => [p.symbol, parseLegs(r[p.symbol]) ?? []])) : null;
 function initial(m: MarketState): Saved {
-  const v2 = load<Saved | null>(KEY, (r) => { const legs = isRecord(r) && r.pair === m.pair ? parseLegs(r.legs) : null; return legs && { pair: m.pair, legs }; }, null);
-  // v1 存档没记货币对:行权价都在即期附近才认作当前货币对的
-  const v1 = v2 ? null : load(KEY_V1, parseLegs, null);
-  if (v2) return v2;
-  return { pair: m.pair, legs: v1?.every((l) => Math.abs(Math.log(l.K / m.S)) < 0.3) ? v1 : presetRows("straddle", m) };
+  if (loadText(KEY) !== null) { const v2 = load<Saved>(KEY, parseSaved, {}); return v2[m.pair] ? v2 : { ...v2, [m.pair]: presetRows("straddle", m) }; }
+  // v1 存档只在第一次读,且没记货币对:行权价都在即期附近才认作当前货币对的
+  const v1 = load(KEY_V1, parseLegs, null);
+  return { [m.pair]: v1?.every((l) => Math.abs(Math.log(l.K / m.S)) < 0.3) ? v1 : presetRows("straddle", m) };
 }
 
 const sign = (x: number | undefined): Tone | undefined => (!x || !Number.isFinite(x) ? undefined : x > 0 ? "pos" : "neg");
@@ -51,12 +52,12 @@ export default function StrategyBuilder() {
   const c = pairConv(mkt.pair), prec = c.spotPrecision;
 
   const [st, setSt] = useState<Saved>(() => initial(mkt));
-  if (st.pair !== mkt.pair) setSt({ pair: mkt.pair, legs: presetRows("straddle", mkt) }); // 换货币对:行权价量纲变了,腿重出
-  const rows = st.legs;
-  const setLegs = (f: (l: LegRow[]) => LegRow[]) => { setActive(null); setSt((s) => ({ ...s, legs: f(s.legs) })); };
-  const [active, setActive] = useState<PresetId | null>(null);
+  if (!(mkt.pair in st)) setSt({ ...st, [mkt.pair]: presetRows("straddle", mkt) });
+  const rows = useMemo(() => st[mkt.pair] ?? [], [st, mkt.pair]);
+  const setLegs = (f: (l: LegRow[]) => LegRow[]) => { setActive(null); setSt((s) => ({ ...s, [mkt.pair]: f(s[mkt.pair] ?? []) })); };
+  const [active, setActive] = useState<string | null>(null);
   const [useSmile, setUseSmile] = useState(false);
-  useEffect(() => save(KEY, { pair: st.pair, legs: st.legs.map(({ cp, K, qty, sigmaPct }) => ({ cp, K, qty, sigmaPct })) }), [st]);
+  useEffect(() => save(KEY, Object.fromEntries(Object.entries(st).map(([p, legs]) => [p, legs.map(({ cp, K, qty, sigmaPct }) => ({ cp, K, qty, sigmaPct }))]))), [st]);
 
   const smile = useMemo(() => (useSmile ? pairSmile(mkt.pair, { S, rd, rf, T, sigma, rr25, bf25 }) : null), [useSmile, mkt.pair, S, rd, rf, T, sigma, rr25, bf25]);
   const legs = useMemo((): Leg[] => rows.map((l) => ({ cp: l.cp, K: l.K, qty: l.qty, sigma: smile ? smile.vol(l.K) : l.sigmaPct / 100 })), [rows, smile]);
@@ -90,8 +91,8 @@ export default function StrategyBuilder() {
       <Card title="腿" className="lg:col-span-2" actions={<CopyBtn text={tsv} disabled={!res}>复制到 Excel</CopyBtn>}>
         <div role="group" aria-label="预设策略" className="mb-3 flex flex-wrap gap-2">
           {PRESETS.map((p) => (
-            <button key={p.id} type="button" aria-pressed={active === p.id} onClick={() => { setSt({ pair: mkt.pair, legs: presetRows(p.id, mkt) }); setActive(p.id); }}
-              className={`rounded-md border px-2.5 py-1.5 text-xs font-semibold ${active === p.id ? "border-gold bg-gold/15 text-gold" : "border-line bg-panel2 text-slate2 hover:text-cloud"}`}>{p.label}</button>
+            <button key={p.id} type="button" aria-pressed={active === mkt.pair + p.id} onClick={() => { setLegs(() => presetRows(p.id, mkt)); setActive(mkt.pair + p.id); }}
+              className={`rounded-md border px-2.5 py-1.5 text-xs font-semibold ${active === mkt.pair + p.id ? "border-gold bg-gold/15 text-gold" : "border-line bg-panel2 text-slate2 hover:text-cloud"}`}>{p.label}</button>
           ))}
         </div>
         <ul className="grid gap-3">

@@ -18,11 +18,12 @@ export function useMarket(): MarketCtx {
   return c;
 }
 
-/** 量纲跟着货币对走的本地参数(行权价、障碍…):换货币对时按新即期重取初值,
- *  否则 USDCNY 的 K=7.25 会被拿去和 USDJPY 的 S=155 一起定价 */
+/** 量纲跟着货币对走的本地参数(行权价、障碍…):每个货币对各记一份,第一次用到时按该货币对的即期取初值。
+ *  共用一份的话,USDCNY 的 K=7.25 会被拿去和 USDJPY 的 S=155 一起定价 */
 export function usePairParam(init: (m: MarketState) => number): [number, (v: number) => void] {
   const { mkt } = useMarket();
-  const [st, set] = useState(() => ({ pair: mkt.pair, v: init(mkt) }));
-  if (st.pair !== mkt.pair) set({ pair: mkt.pair, v: init(mkt) }); // 渲染期调整,React 会立即以新值重渲染
-  return [st.pair === mkt.pair ? st.v : init(mkt), (v) => set({ pair: mkt.pair, v })];
+  const [memo, set] = useState<Record<string, number>>(() => ({ [mkt.pair]: init(mkt) }));
+  const seen = mkt.pair in memo, v = seen ? memo[mkt.pair] : init(mkt);
+  if (!seen) set({ ...memo, [mkt.pair]: v }); // 渲染期补上,React 会立即以新值重渲染
+  return [v, (x) => set((m) => ({ ...m, [mkt.pair]: x }))];
 }

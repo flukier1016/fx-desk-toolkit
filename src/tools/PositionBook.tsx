@@ -25,7 +25,8 @@ export default function PositionBook() {
   const c = pairConv(mkt.pair), prec = c.spotPrecision;
   const now = today();
 
-  const [book, setBook] = useState<Position[]>(() => load(KEY, (r) => parseBook(r, mkt, Date.now()), []));
+  const [boot] = useState(() => { let bad = false; const book = load<Position[]>(KEY, (r) => (Array.isArray(r) ? parseBook(r, mkt, Date.now()) : null), [], () => { bad = true; }); return { book, bad }; });
+  const [book, setBook] = useState(boot.book);
   useEffect(() => save(KEY, book), [book]);
   const [vol, setVol] = useState<"trade" | "market">("trade");
 
@@ -36,7 +37,7 @@ export default function PositionBook() {
   const [notional, setNotional] = useState(mkt.notional);
   const [expiry, setExpiry] = useState(() => toIso(addDays(now, Math.round((mkt.T || 0.25) * 365))));
   const [note, setNote] = useState("");
-  const [msg, setMsg] = useState("");
+  const [msg, setMsg] = useState(boot.bad ? `本机的头寸存档已损坏,原文另存在浏览器存储的 ${KEY}.bak` : "");
   const fileRef = useRef<HTMLInputElement>(null);
 
   const formErrs: string[] = [];

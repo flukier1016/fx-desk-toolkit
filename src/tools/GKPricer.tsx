@@ -27,7 +27,7 @@ export default function GKPricer() {
   const inp: GKInputs = useMemo(() => ({ S, K, rd, rf, sigma, T }), [S, K, rd, rf, sigma, T]);
   const ok = Object.values(inp).every(Number.isFinite) && S > 0 && K > 0 && sigma > 0 && T > 0;
   const g = useMemo(() => (ok ? gk(cp, inp) : null), [ok, cp, inp]);
-  const n = (x: number | undefined, d: number) => fmt(x ?? NaN, d);
+  const n = (x: number | null | undefined, d: number) => fmt(x ?? NaN, d);
 
   const [ivPrice, setIvPrice] = usePairParam(() => NaN);
   const iv = useMemo(() => impliedVol(cp, ivPrice, S, K, rd, rf, T), [ivPrice, cp, S, K, rd, rf, T]);
@@ -73,9 +73,9 @@ export default function GKPricer() {
         <Row k="Gamma" hint={`S 动 1%,delta 变 ${fmtPct(g ? g.gamma * S * 0.01 : NaN, 2)}`} v={n(g?.gamma, 4)} />
         <Row k="Vega" hint="每 1% 波动率" v={n(g?.vegaPct, 6)} />
         <Row k="Theta" hint="每日历日" v={n(g?.thetaDay, 6)} tone={g && g.thetaDay < 0 ? "neg" : undefined} />
-        <Row k="Vanna" hint="∂Δ/∂σ" v={n(ok ? vanna(inp) : NaN, 4)} />
-        <Row k="Volga" hint="∂vega/∂σ" v={n(ok ? volga(inp) : NaN, 4)} />
-        <Row k="Rho" hint={`${conv.quote} / ${conv.base} 利率`} v={`${n(g?.rhoD, 4)} / ${n(g?.rhoF, 4)}`} />
+        <Row k="Vanna" hint="σ 动 1%,delta 变" v={fmtPct(ok ? vanna(inp) * 0.01 : NaN, 3)} />
+        <Row k="Volga" hint="σ 动 1%,vega 变" v={n(ok ? volga(inp) * 1e-4 : NaN, 6)} />
+        <Row k="Rho" hint={`${conv.quote} / ${conv.base} 利率动 1%`} v={`${n(g && g.rhoD * 0.01, 5)} / ${n(g && g.rhoF * 0.01, 5)}`} />
         <Note>金色是 {mkt.pair} 的常用口径:{conv.deltaConvNote}。</Note>
       </Card>
 

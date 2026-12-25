@@ -27,6 +27,12 @@ function steps(b: PnLBreakdown, mode: Mode): Step[] {
   return out;
 }
 
+type ManualGreeks = { delta: number; gamma: number; vegaPct: number; thetaDay: number; carryDay: number };
+const atmGreeks = ({ S, rd, rf, sigma, T }: GKInputs | Omit<GKInputs, "K">): ManualGreeks => {
+  const o = gk("call", { S, K: S, rd, rf, sigma, T }), r = (x: number) => +x.toPrecision(4);
+  return { delta: r(o.deltaSpot), gamma: r(o.gamma), vegaPct: r(o.vegaPct), thetaDay: r(o.thetaDay), carryDay: 0 };
+};
+
 export default function PnLAttrib() {
   const { mkt } = useMarket();
   const { S, rd, rf, sigma, T, notional } = mkt;
@@ -35,7 +41,9 @@ export default function PnLAttrib() {
   const [mode, setMode] = useState<Mode>("option");
   const [cp, setCp] = useState<CP>("call");
   const [K, setK] = usePairParam((m) => m.S);
-  const [g, setG] = useState({ delta: 0.41, gamma: 1.95, vegaPct: 0.0139, thetaDay: -0.00022, carryDay: 0 });
+  // 手填的希腊字母:没改过就用当前市场的平值看涨当起点,改过的按货币对各记一份
+  const [edits, setEdits] = useState<Record<string, ManualGreeks>>({});
+  const g = edits[mkt.pair] ?? atmGreeks(mkt), setG = (v: ManualGreeks) => setEdits((e) => ({ ...e, [mkt.pair]: v }));
   const [pips, setPips] = useState(-200), [dSig, setDSig] = useState(0.3), [days, setDays] = useState(1);
 
   const dS = pips / c.pipFactor, dSigma = dSig / 100;

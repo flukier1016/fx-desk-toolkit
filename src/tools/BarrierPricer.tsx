@@ -29,13 +29,16 @@ export default function BarrierPricer() {
   const kept = (m: { pair: string }, v: number | null) => (init.pair === m.pair ? v : null); // 存档的 K、B 只属于当时的货币对
   const [cp, setCp] = useState<CP>(init.cp), [ud, setUd] = useState<UpDown>(init.ud), [io, setIo] = useState<InOut>(init.io);
   const [K, setK] = usePairParam((m) => kept(m, init.K) ?? +m.S.toFixed(pairConv(m.pair).spotPrecision));
-  const [B, setB] = usePairParam((m) => kept(m, init.B) ?? +(m.S * (init.ud === "up" ? 1.03 : 0.97)).toFixed(pairConv(m.pair).spotPrecision));
+  const [B, setB] = usePairParam((m) => kept(m, init.B) ?? +(m.S * (ud === "up" ? 1.03 : 0.97)).toFixed(pairConv(m.pair).spotPrecision));
   const [rebate, setRebate] = usePairParam((m) => kept(m, init.rebate) ?? 0);
   const [mon, setMon] = useState<Mon>(init.mon), [mObs, setMObs] = useState(init.mObs);
   useEffect(() => save(KEY, { pair: mkt.pair, cp, ud, io, K, B, rebate, mon, mObs }), [mkt.pair, cp, ud, io, K, B, rebate, mon, mObs]);
 
-  // 换方向时障碍还在另一侧就镜像过去,否则一点“向上”就报错
-  const flip = (v: UpDown) => { setUd(v); if (S > 0 && B > 0 && (v === "down" ? B >= S : B <= S)) setB(+((S * S) / B).toFixed(prec)); };
+  // 换方向、换货币对之后障碍落在另一侧,就镜像过去,否则一点“向上”就报错
+  const mirror = (v: UpDown) => { if (S > 0 && B > 0 && (v === "down" ? B >= S : B <= S)) setB(+((S * S) / B).toFixed(prec)); };
+  const flip = (v: UpDown) => { setUd(v); mirror(v); };
+  const [seen, setSeen] = useState(mkt.pair);
+  if (seen !== mkt.pair) { setSeen(mkt.pair); mirror(ud); }
 
   const m = Math.max(1, Math.round(mObs)), obs = mon === "discrete" ? m : undefined;
   const errs = marketErrors(mkt);

@@ -14,7 +14,7 @@ export const KEY = "fx-volterm-v1";
 const parse = (r: unknown): Saved | null => !isRecord(r) ? null : {
   vols: isRecord(r.vols) ? Object.fromEntries(Object.entries(r.vols).flatMap(([p, v]) => (isRecord(v) ? [[p, Object.fromEntries(Object.entries(v).filter(([, x]) => num(x) !== null)) as Record<string, number>]] : []))) : {},
   weekend: num(r.weekend) ?? 0.3,
-  events: Array.isArray(r.events) ? r.events.flatMap((e) => (isRecord(e) && typeof e.iso === "string" && num(e.weight) !== null ? [{ iso: e.iso, weight: e.weight as number }] : [])).slice(0, 6) : [],
+  events: Array.isArray(r.events) ? r.events.flatMap((e) => (isRecord(e) && typeof e.iso === "string" ? [{ iso: e.iso, weight: num(e.weight) ?? NaN }] : [])).slice(0, 6) : [],
 };
 export const loadVolTerm = (): Saved => load(KEY, parse, { vols: {}, weekend: 0.3, events: [] });
 export const workday = (d: number): number => { while (isWeekend(d)) d = addDays(d, 1); return d; };

@@ -36,6 +36,8 @@ export default function VolTerm() {
   if (!(st.weekend >= 0)) errs.push("周末权重要填 0 或正数");
   const wrong = TEN.filter((t) => Number.isFinite(mine[t.label]) && !(mine[t.label] > 0));
   if (wrong.length) errs.push(`${wrong.map((t) => t.label).join("、")} 的波动率要填正数,现在没有采用`);
+  const unset = st.events.flatMap((e, i) => (Number.isFinite(parseIso(e.iso)) && e.weight >= 0 ? [] : [i + 1]));
+  if (unset.length) errs.push(`事件 ${unset.join("、")} 的日期或权重没有填好,现在没有计入`);
   if (curve?.broken.length) errs.push(`${curve.broken.map((n) => n.label).join("、")} 的总方差低于前一个期限,远期波动率不存在:检查是不是填错`);
 
   const from = fromIso === null ? asof : parseIso(fromIso), to = toIsoStr === null ? workday(addDays(asof, 45)) : parseIso(toIsoStr);

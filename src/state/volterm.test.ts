@@ -1,9 +1,10 @@
 /** 期限点的取数规则:期限结构页和风险阶梯页共用 */
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { pairCal } from "../lib/calendar";
 import { addDays, diffDays, parseIso } from "../lib/dates";
 import { buildVolCurve } from "../lib/volterm";
-import { eventMap, pillars, validEvents, type Saved } from "./volterm";
+import { save } from "./store";
+import { eventMap, KEY, loadVolTerm, pillars, validEvents, type Saved } from "./volterm";
 
 const cal = pairCal("USD", "CNY"), asof = parseIso("2026-12-25"), blank: Saved = { vols: {}, weekend: 0.3, events: [{ iso: "2027-01-28", weight: 3 }] };
 const curveOf = (st: Saved, m: { pair: string; sigma: number; T: number }, day = asof) => buildVolCurve(day, pillars(st, m, day, cal), st.weekend, eventMap(validEvents(st)))!;
@@ -25,4 +26,12 @@ describe("期限点", () => {
     for (const d of ["2027-01-27", "2027-01-28", "2027-01-29", "2027-09-22"]) { const ns = pillars(blank, { pair: "USDCNY", sigma: 0.055, T: 0.25 }, parseIso(d), cal); expect(ns, d).toHaveLength(7); expect(curveOf(blank, { pair: "USDCNY", sigma: 0.055, T: 0.25 }, parseIso(d)), d).not.toBeNull(); }
   });
   it("周末或读不懂的日期没有期限点", () => expect([parseIso("2026-12-26"), NaN].map((d) => pillars(blank, { pair: "USDCNY", sigma: 0.055, T: 0.25 }, d, cal))).toEqual([[], []]));
+});
+describe("存档", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  it("事件的权重清空后刷新,那一行还在,只是不计入", () => {
+    const mem = new Map<string, string>(); vi.stubGlobal("localStorage", { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v) });
+    save(KEY, { ...blank, events: [{ iso: "2027-01-28", weight: NaN }, { iso: "", weight: 2 }, { iso: "2027-01-29", weight: 2 }] });
+    const st = loadVolTerm(); expect(st.events).toEqual([{ iso: "2027-01-28", weight: NaN }, { iso: "", weight: 2 }, { iso: "2027-01-29", weight: 2 }]); expect(validEvents(st)).toEqual([{ iso: "2027-01-29", weight: 2 }]);
+  });
 });

@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { buildSmile } from "./surface";
 import { defaultMarket } from "./marketState";
-import { gkPrice } from "./gk";
+import { gk, gkPrice, strikeFromDelta, type CP, type DeltaConv } from "./gk";
 import { payoffCurve, payoffStats, preset, priceStrategy, valueCurve, type Leg } from "./strategy";
 
 const near = (a: number, b: number, tol: number, msg = "") => expect(Math.abs(a - b), `${msg} ${a} vs ${b}`).toBeLessThanOrEqual(tol);
@@ -18,6 +18,55 @@ describe("由报价到微笑", () => {
   it("报价缺失、期限为零、翼波动率算成负数时返回 null,不给假曲线", () => {
     for (const bad of [{ rr25: NaN }, { T: 0 }, { sigma: -0.1 }, { S: 0 }, { bf25: -0.2 }]) expect(buildSmile({ ...m, ...bad }, "spot"), JSON.stringify(bad)).toBeNull();
     expect(buildSmile({ ...m, rr10: NaN }, "spot", true)!.rows).toHaveLength(3); // 10Δ 没填就只用三点
+  });
+});
+
+describe("10Δ 市场宽跨换算成两翼均值", () => {
+  const base = { S: 155, rd: 0.005, rf: 0.045, T: 1, sigma: 0.1, rr25: -0.01, bf25: 0.0025, rr10: -0.019, bf10: 0.009 };
+  const QS: [typeof base, DeltaConv][] = [[base, "pa-forward"], [{ ...base, rr25: -0.025, rr10: -0.05, bf25: 0.003, bf10: 0.013 }, "pa-forward"], [{ S: 1.08, rd: 0.045, rf: 0.025, T: 0.25, sigma: 0.075, rr25: -0.003, bf25: 0.002, rr10: -0.0055, bf10: 0.0065 }, "spot"],
+    [{ S: 7.2, rd: 0.019, rf: 0.043, T: 1, sigma: 0.055, rr25: 0.008, bf25: 0.003, rr10: 0.017, bf10: 0.01 }, "forward"], [{ S: 0.95, rd: -0.0075, rf: -0.005, T: 0.5, sigma: 0.06, rr25: -0.004, bf25: 0.002, rr10: -0.0075, bf10: 0.0068 }, "forward"]];
+  const root = (f: (x: number) => number, lo: number, hi: number) => { const s = Math.sign(f(lo)); for (let i = 0; i < 200; i++) { const c = (lo + hi) / 2; if (Math.sign(f(c)) === s) lo = c; else hi = c; } return (lo + hi) / 2; };
+  /** 市场宽跨的两个行权价:两条腿都用 ATM + BF */
+  const strangle = (q: typeof base, conv: DeltaConv, ms: number) => (["call", "put"] as const).map((cp) => ({ cp, K: strikeFromDelta(cp, 0.1, q.S, q.rd, q.rf, ms, q.T, conv) }));
+  const worth = (q: typeof base, legs: { cp: CP; K: number }[], vol: (K: number) => number) => legs.reduce((a, l) => a + gkPrice(l.cp, { ...q, K: l.K, sigma: vol(l.K) }), 0);
+  it("报价本来就在 SABR 上:换算回 SABR 自己的两翼,与 25Δ 到 10Δ 之间怎么插值无关", () => {
+    for (const [q, conv] of QS) {
+      const s = buildSmile(q, conv, false, "dns", "market")!, atm = s.rows.find((r) => r.label === "ATM")!.sigma;
+      const wing = (cp: CP) => { // SABR 上 delta 正好 10% 的点
+        const f = (v: number) => s.vol(strikeFromDelta(cp, 0.1, q.S, q.rd, q.rf, v, q.T, conv)) - v; return root(f, 0.2 * q.sigma, 4 * q.sigma);
+      };
+      const [c, p] = [wing("call"), wing("put")];
+      const ms = root((v) => { const legs = strangle(q, conv, v); return worth(q, legs, () => v) - worth(q, legs, s.vol); }, 0.5 * q.sigma, 3 * q.sigma);
+      const back = buildSmile({ ...q, rr10: c - p, bf10: ms - atm }, conv, true, "dns", "market")!;
+      near(back.bf10!, (c + p) / 2 - atm, 1e-9, conv);
+      for (const [l, v] of [["10ΔC", c], ["10ΔP", p]] as const) { const r = back.rows.find((x) => x.label === l)!; near(r.sigma, v, 1e-9); near(s.vol(r.strike), v, 1e-9); }
+    }
+  });
+  it("换算后的微笑给这笔宽跨定的价等于报价;25Δ 以内的曲线不动", () => {
+    for (const [q, conv] of QS) {
+      const s = buildSmile(q, conv, true, "dns", "market")!, K = (l: string) => Math.log(s.rows.find((r) => r.label === l)!.strike), sig = (l: string) => s.rows.find((r) => r.label === l)!.sigma;
+      const vol = (k: number) => { // 25Δ 以外按 ln K 线性补齐 10Δ 报价与 SABR 的差
+        const x = Math.log(k), w = x > K("25ΔC") ? "C" : x < K("25ΔP") ? "P" : null;
+        return s.vol(k) + (w ? ((sig(`10Δ${w}`) - s.vol(Math.exp(K(`10Δ${w}`)))) * (x - K(`25Δ${w}`))) / (K(`10Δ${w}`) - K(`25Δ${w}`)) : 0);
+      };
+      const legs = strangle(q, conv, q.sigma + q.bf10), vega = legs.reduce((a, l) => a + gk(l.cp, { ...q, K: l.K, sigma: q.sigma + q.bf10 }).vega, 0);
+      near((worth(q, legs, vol) - worth(q, legs, () => q.sigma + q.bf10)) / vega, 0, 1e-11);
+      near(sig("10ΔC") - sig("10ΔP"), q.rr10, 1e-15); near((sig("10ΔC") + sig("10ΔP")) / 2 - sig("ATM"), s.bf10!, 1e-15);
+      expect(s.sabr).toEqual(buildSmile(q, conv, false, "dns", "market")!.sabr);
+    }
+  });
+  it("另写的二分法得到同样的数;两翼均值口径不换算;微笑全平时为零", () => {
+    near(buildSmile(QS[0][0], "pa-forward", true, "dns", "market")!.bf10!, 0.0093138119, 1e-10);
+    near(buildSmile(QS[1][0], "pa-forward", true, "dns", "market")!.bf10!, 0.0137074382, 1e-10);
+    expect(buildSmile(QS[0][0], "pa-forward", true, "dns", "smile")!.bf10).toBe(0.009);
+    near(buildSmile({ ...base, rr25: 0, bf25: 0, rr10: 0, bf10: 0 }, "forward", true, "dns", "market")!.bf10!, 0, 1e-12);
+  });
+  it("10Δ 推不出来时只作废那两行,25Δ 的曲线照常", () => {
+    for (const bad of [{ bf10: -0.2 }, { rr10: 0.18 }]) {
+      const s = buildSmile({ ...base, ...bad }, "pa-forward", true, "dns", "market")!;
+      expect(s.bf10, JSON.stringify(bad)).toBeNaN(); expect(s.exact).toBe(true); expect(s.rows).toHaveLength(5);
+      for (const l of ["10ΔP", "10ΔC"]) expect(s.rows.find((r) => r.label === l)!.strike).toBeNaN();
+    }
   });
 });
 

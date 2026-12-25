@@ -26,10 +26,12 @@ export default function SmileBuilder() {
   const model = useMemo(() => buildSmile({ S, rd, rf, T, sigma, rr25, bf25, rr10, bf10 }, conv, use10, atm, bf), [S, rd, rf, T, sigma, rr25, bf25, rr10, bf10, conv, use10, atm, bf]);
   const errs = marketErrors(mkt, use10 ? ["rr25", "bf25", "rr10", "bf10"] : ["rr25", "bf25"]);
   if (errs.length === 0 && !model) errs.push("这组报价推不出正常的微笑:翼波动率为负,或行权价次序颠倒");
+  const has10 = use10 && Number.isFinite(model?.bf10);
+  if (errs.length === 0 && use10 && !has10) errs.push("10Δ 报价推不出正常的两翼:波动率为负,或 10Δ 行权价跑到 25Δ 里面;图上只画 25Δ 以内");
 
   const view = useMemo(() => {
     if (!model) return null;
-    const q: SmileQuotes = { atm: sigma, rr25, bf25: model.bf25, ...(use10 ? { rr10, bf10 } : {}) };
+    const q: SmileQuotes = { atm: sigma, rr25, bf25: model.bf25, ...(has10 ? { rr10, bf10: model.bf10 } : {}) };
     const nodes = smileNodes(q), f = pchip(nodes.map((n) => n.xCallDelta), nodes.map((n) => n.sigma));
     // 同一条 σ(Δ) 画到行权价轴上:每个 Δ 用该处的 σ 反解行权价。25Δ 之外没有报价,PCHIP 只画到最外侧锚点
     const [x0, x1] = [nodes[0].xCallDelta, nodes[nodes.length - 1].xCallDelta];
@@ -40,26 +42,26 @@ export default function SmileBuilder() {
     }).filter(([k]) => Number.isFinite(k)).sort((a, b) => a[0] - b[0]);
     const w = 3 * sigma * Math.sqrt(T), ks = Array.from({ length: 121 }, (_, i) => model.F * Math.exp(-w + (2 * w * i) / 120));
     return { byDelta: byDelta.map(({ x, s }): [number, number] => [x, s]), byK, sabrK: ks.map((k): [number, number] => [k, model.vol(k)]), nodes };
-  }, [model, sigma, rr25, rr10, bf10, use10, S, rd, rf, T, conv]);
+  }, [model, sigma, rr25, rr10, has10, S, rd, rf, T, conv]);
 
   const pctField = (label: string, key: keyof MarketState, step = "0.05") => (
     <Field label={label} suffix="%" step={step} value={+((mkt[key] as number) * 100).toFixed(6)} onChange={(v) => setMkt({ [key]: v / 100 })} />
   );
-  const p = model?.sabr;
+  const p = model?.sabr, rows = (model?.rows ?? []).filter((r) => Number.isFinite(r.strike)).sort((a, b) => a.strike - b.strike);
 
   return (
     <div className="grid gap-4 md:grid-cols-2">
       <Card title="报价">
         <div className="grid grid-cols-3 gap-3">
           {pctField("ATM σ", "sigma", "0.1")}{pctField("25Δ RR", "rr25")}{pctField("25Δ BF", "bf25")}
-          {use10 && <>{pctField("10Δ RR", "rr10")}{pctField("10Δ BF(两翼均值)", "bf10")}</>}
+          {use10 && <>{pctField("10Δ RR", "rr10")}{pctField("10Δ BF", "bf10")}</>}
         </div>
         <div className="mt-3 grid gap-3">
           <Check checked={use10} onChange={setUse10}>加入 10Δ 报价</Check>
           <div className="grid gap-3 sm:grid-cols-3">
             <Select label="Delta 约定" value={conv} onChange={(v) => setPicked({ ...mine, conv: v })} options={CONVS.map((v) => ({ value: v, label: CONV_LABEL[v] + (v === own ? "(常用)" : "") }))} />
             <Select label="ATM 口径" value={atm} onChange={(v) => setPicked({ ...mine, atm: v })} options={(["dns", "atmf"] as const).map((v) => ({ value: v, label: ATM_LABEL[v] + (v === c.atm ? "(常用)" : "") }))} />
-            <Select label="25Δ BF 口径" value={bf} onChange={(v) => setPicked({ ...mine, bf: v })} options={(["market", "smile"] as const).map((v) => ({ value: v, label: BF_LABEL[v] + (v === c.bf ? "(常用)" : "") }))} />
+            <Select label="BF 口径" value={bf} onChange={(v) => setPicked({ ...mine, bf: v })} options={(["market", "smile"] as const).map((v) => ({ value: v, label: BF_LABEL[v] + (v === c.bf ? "(常用)" : "") }))} />
           </div>
         </div>
         <Errors items={errs} />
@@ -71,7 +73,8 @@ export default function SmileBuilder() {
         <Row k="ρ" hint="偏斜,与 RR 同号" v={fmtSigned(p?.rho ?? NaN, 4)} />
         <Row k="ν" hint="弯曲程度" v={fmt(p?.nu ?? NaN, 4)} />
         <Row k="三点误差" v={model ? (model.exact ? "精确复现" : `RMSE ${fmt(model.rmse * 1e4, 1)} bp`) : "—"} tone={model ? (model.exact ? "pos" : "neg") : undefined} />
-        <Row k="两翼均值 − ATM" hint={bf === "market" ? "由市场宽跨换算" : "即 BF 报价"} v={fmtPct(model?.bf25 ?? NaN, 3)} />
+        <Row k={use10 ? "25Δ 两翼均值 − ATM" : "两翼均值 − ATM"} hint={bf === "market" ? "由市场宽跨换算" : "即 BF 报价"} v={fmtPct(model?.bf25 ?? NaN, 3)} />
+        {use10 && <Row k="10Δ 两翼均值 − ATM" v={fmtPct(model?.bf10 ?? NaN, 3)} />}
         <Row k="远期 F" v={fmt(model?.F ?? NaN, prec + 1)} />
         <Note>{model && !model.exact ? "这组 RR/BF 超出 SABR 能表达的形状,曲线只是最接近的近似。" : "用 ATM 和两个 25Δ 行权价校准;10Δ 不参与,只用来看外推偏差。"}</Note>
       </Card>
@@ -83,12 +86,12 @@ export default function SmileBuilder() {
             <LineChart label="波动率随行权价变化,SABR 与 PCHIP 两条插值" height={300}
               series={[{ pts: view.sabrK, color: "gold", label: "SABR" }]} overlays={[{ pts: view.byK, color: "steel", dash: true }]}
               marks={[{ x: model.F, label: `F ${fmt(model.F, prec)}`, color: "slate2" }]}
-              dots={model.rows.map((r) => ({ x: r.strike, y: r.sigma, label: r.label, color: r.label.startsWith("10") ? "plum" as const : "gold" as const }))}
+              dots={rows.map((r) => ({ x: r.strike, y: r.sigma, label: r.label, color: r.label.startsWith("10") ? "plum" as const : "gold" as const }))}
               xFmt={(x) => fmt(x, Math.min(prec, 3))} yFmt={(y) => fmtPct(y, 2)} />
           </>
         ) : (
           <LineChart label="波动率随 Delta 变化,左侧为看涨翼" height={300}
-            series={[{ pts: view.byDelta, color: "gold" }]} xTicks={DELTA_TICKS.filter((t) => use10 || (t.x >= 0.25 && t.x <= 0.75))}
+            series={[{ pts: view.byDelta, color: "gold" }]} xTicks={DELTA_TICKS.filter((t) => has10 || (t.x >= 0.25 && t.x <= 0.75))}
             dots={view.nodes.map((n) => ({ x: n.xCallDelta, y: n.sigma, label: fmtPct(n.sigma, 2), color: "gold" }))}
             xFmt={(x) => (x <= 0.5 ? `${fmt(x * 100, 0)}ΔC` : `${fmt((1 - x) * 100, 0)}ΔP`)} yFmt={(y) => fmtPct(y, 2)} xTitle="看涨等价 delta:左侧高行权价,右侧低行权价" />
         ))}
@@ -103,7 +106,7 @@ export default function SmileBuilder() {
               </tr>
             </thead>
             <tbody className="font-mono">
-              {(model?.rows ?? []).slice().sort((a, b) => a.strike - b.strike).map((r) => {
+              {rows.map((r) => {
                 const sv = model!.vol(r.strike);
                 return (
                   <tr key={r.label} className="border-b border-line/50 last:border-0">

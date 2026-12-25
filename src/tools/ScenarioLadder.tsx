@@ -1,6 +1,6 @@
 /** 情景矩阵:即期 × 波动率双向冲击,每格按 GK 全重估 */
 import { useEffect, useMemo, useState } from "react";
-import { ladder, pick, type Metric } from "../lib/ladder";
+import { autoVolStep, ladder, pick, type Metric } from "../lib/ladder";
 import type { CP } from "../lib/gk";
 import { useMarket, usePairParam } from "../state/useMarket";
 import { isRecord, load, num, oneOf, save } from "../state/store";
@@ -16,12 +16,12 @@ const METRICS: { value: Metric; label: string; d: number }[] = [
 ];
 const IDS = METRICS.map((m) => m.value);
 
-interface Saved { cp: CP; metric: Metric; spotStepPct: number; spotN: number; volStepPts: number; volN: number }
-const DEFAULTS: Saved = { cp: "call", metric: "pnl", spotStepPct: 0.5, spotN: 9, volStepPts: 1, volN: 5 };
+interface Saved { cp: CP; metric: Metric; spotStepPct: number; spotN: number; volStepPts: number | null; volN: number } // 波动率档距 null = 跟着 σ 走
+const DEFAULTS: Saved = { cp: "call", metric: "pnl", spotStepPct: 0.5, spotN: 9, volStepPts: null, volN: 5 };
 const parse = (r: unknown): Saved | null => isRecord(r) ? {
   cp: oneOf(r.cp, ["call", "put"]) ?? DEFAULTS.cp, metric: oneOf(r.metric, IDS) ?? DEFAULTS.metric,
   spotStepPct: num(r.spotStepPct) ?? DEFAULTS.spotStepPct, spotN: num(r.spotN) ?? DEFAULTS.spotN,
-  volStepPts: num(r.volStepPts) ?? DEFAULTS.volStepPts, volN: num(r.volN) ?? DEFAULTS.volN,
+  volStepPts: r.volStepPts === 1 ? null : num(r.volStepPts), volN: num(r.volN) ?? DEFAULTS.volN,
 } : null;
 
 const half = (n: number, max: number) => Math.min(max, Math.max(1, Math.floor(n / 2)));
@@ -36,25 +36,26 @@ export default function ScenarioLadder() {
   useEffect(() => save(KEY, s), [s]);
   const [K, setK] = usePairParam((m) => m.S);
 
-  const hs = half(s.spotN, 10), hv = half(s.volN, 6);
+  const hs = half(s.spotN, 10), hv = half(s.volN, 6), volStep = s.volStepPts ?? autoVolStep(sigma);
   const errs = marketErrors(mkt);
   if (!(K > 0)) errs.push("行权价 K 要填正数");
-  if (!(s.spotStepPct > 0 && s.volStepPts > 0 && s.spotN >= 3 && s.volN >= 3)) errs.push("档距要为正,档数至少 3");
+  if (!(s.spotStepPct > 0 && volStep > 0 && s.spotN >= 3 && s.volN >= 3)) errs.push("档距要为正,档数至少 3");
   else {
     if ((hs * s.spotStepPct) / 100 >= 1) errs.push("即期下跌幅度到了 100%,缩小档距或档数");
-    if ((hv * s.volStepPts) / 100 >= sigma) errs.push(`波动率最低档会到 0 以下,σ 只有 ${fmtPct(sigma, 1)},缩小档距或档数`);
+    if ((hv * volStep) / 100 >= sigma) errs.push(`波动率最低档会到 0 以下,σ 只有 ${fmtPct(sigma, 1)},缩小档距或档数`);
   }
   const ok = errs.length === 0;
 
   const grid = useMemo(() => {
     if (!ok) return null;
     const spot = Array.from({ length: 2 * hs + 1 }, (_, i) => ((i - hs) * s.spotStepPct) / 100);
-    const vol = Array.from({ length: 2 * hv + 1 }, (_, i) => ((hv - i) * s.volStepPts) / 100);
+    const vol = Array.from({ length: 2 * hv + 1 }, (_, i) => ((hv - i) * volStep) / 100);
     const cells = ladder({ cp: s.cp, base: { S, K, rd, rf, sigma, T }, spotShocks: spot, volShocks: vol, notional });
     return { spot, vol, cells, max: Math.max(...cells.flat().map((x) => Math.abs(pick(x, s.metric)))) };
-  }, [ok, hs, hv, s, S, K, rd, rf, sigma, T, notional]);
+  }, [ok, hs, hv, volStep, s, S, K, rd, rf, sigma, T, notional]);
 
   const def = METRICS.find((m) => m.value === s.metric)!;
+  const vd = [sigma * 100, volStep].every((x) => Math.abs(x * 10 - Math.round(x * 10)) < 1e-6) ? 1 : 2; // σ 那一列的小数位
   const show = (v: number) => (s.metric === "pnl" ? fmtSigned(v, def.d) : fmt(v, def.d));
   const heat = (v: number) => {
     if (s.metric !== "pnl" || !grid || !(grid.max > 0) || v === 0) return undefined;
@@ -76,7 +77,7 @@ export default function ScenarioLadder() {
           <div className="col-span-2 self-end"><Seg label="期权方向" value={s.cp} onChange={(cp) => set({ cp })} options={[{ value: "call", label: "Call" }, { value: "put", label: "Put" }]} /></div>
           <Field label="即期档距" value={s.spotStepPct} onChange={(v) => set({ spotStepPct: v })} step="0.1" suffix="%" min={0} />
           <Field label="即期档数(奇数)" value={s.spotN} onChange={(v) => set({ spotN: v })} step="2" min={3} max={21} />
-          <Field label="波动率档距" value={s.volStepPts} onChange={(v) => set({ volStepPts: v })} step="0.5" suffix="%" min={0} />
+          <Field label="波动率档距" value={volStep} onChange={(v) => set({ volStepPts: v })} step={volStep < 1 ? "0.05" : "0.5"} suffix="%" min={0} />
           <Field label="波动率档数(奇数)" value={s.volN} onChange={(v) => set({ volN: v })} step="2" min={3} max={13} />
         </div>
         <Errors items={errs} />
@@ -101,7 +102,7 @@ export default function ScenarioLadder() {
                 {grid.cells.map((row, i) => (
                   <tr key={grid.vol[i]} className="border-t border-line/40">
                     <th scope="row" className={`sticky left-0 bg-panel px-2 py-1 text-left font-normal ${grid.vol[i] === 0 ? "text-gold" : "text-slate2"}`}>
-                      <div>{fmtPct(sigma + grid.vol[i], 1)}</div><div className="text-[11px] text-mute">{fmtSigned(grid.vol[i] * 100, 1)}</div>
+                      <div>{fmtPct(sigma + grid.vol[i], vd)}</div><div className="text-[11px] text-mute">{fmtSigned(grid.vol[i] * 100, vd)}</div>
                     </th>
                     {row.map((x) => {
                       const v = pick(x, s.metric), base = x.dS === 0 && x.dVol === 0;

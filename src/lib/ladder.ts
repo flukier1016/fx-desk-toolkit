@@ -33,5 +33,8 @@ export function pick(cell: LadderCell, m: Metric): number {
   return cell.r[m];
 }
 
+/** 波动率档距的默认值(百分点):通常 1 点;σ 很低时(USDHKD 只有 1%)缩小,免得最低档落到 0 以下 */
+export const autoVolStep = (sigma: number) => [1, 0.5, 0.25, 0.1].find((x) => !(x > 25 * sigma)) ?? 0.05;
+
 export const defaultSpotShocks = [-0.02, -0.015, -0.01, -0.005, 0, 0.005, 0.01, 0.015, 0.02];
 export const defaultVolShocks = [-0.02, -0.01, 0, 0.01, 0.02];

@@ -3,8 +3,8 @@ import { describe, it, expect } from "vitest";
 import { cashDigital, assetDigital, smileDigital, oneTouch, noTouch, hitProbability } from "./digital";
 import { gkPrice, gk, type GKInputs } from "./gk";
 import { priceStrategy, payoffCurve, preset } from "./strategy";
-import { ladder, defaultSpotShocks, defaultVolShocks } from "./ladder";
-import { pairConv, yearFrac } from "./conventions";
+import { autoVolStep, ladder, defaultSpotShocks, defaultVolShocks } from "./ladder";
+import { PAIRS, pairConv, yearFrac } from "./conventions";
 import { runSelfTests } from "./selftest";
 
 const near = (a: number, b: number, tol = 1e-9) => expect(Math.abs(a - b)).toBeLessThan(tol);
@@ -113,6 +113,10 @@ describe("情景矩阵", () => {
     near(mid.pnl, 0, 1e-9);
     expect(midRow[midRow.length - 1].pnl).toBeGreaterThan(0);
     expect(midRow[0].pnl).toBeLessThan(0);
+  });
+  it("波动率档距的默认值:每个货币对的最低档都在 0 以上", () => {
+    for (const p of PAIRS) expect(2 * autoVolStep(p.init.atm / 100), p.symbol).toBeLessThanOrEqual(p.init.atm / 2);
+    expect([0.055, 0.04, 0.03, 0.01, 0.002, NaN].map(autoVolStep)).toEqual([1, 1, 0.5, 0.25, 0.05, 1]);
   });
 });
 

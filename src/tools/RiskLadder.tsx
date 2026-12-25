@@ -10,7 +10,7 @@ import { loadBook } from "../state/bookStore";
 import { isRecord, load, num, oneOf, save } from "../state/store";
 import { eventMap, loadVolTerm, pillars, validEvents, workday } from "../state/volterm";
 import { pairConv } from "../lib/conventions";
-import { marketErrors } from "../lib/marketState";
+import { marketErrors, PRICING } from "../lib/marketState";
 import { fmt, fmtPct, fmtSigned, plain, toTsv } from "../lib/format";
 import { Card, CopyBtn, Errors, Field, Note, Seg, Select, Table } from "../components/ui";
 import { Legend, LineChart } from "../components/chart";
@@ -41,7 +41,7 @@ export default function RiskLadder() {
   useEffect(() => save(KEY, s), [s]);
   const [book] = useState(() => loadBook(mkt)), [term] = useState(loadVolTerm);
 
-  const errs = marketErrors(mkt), hn = Math.min(10, Math.max(1, Math.floor(s.n / 2)));
+  const errs = marketErrors(mkt, PRICING), hn = Math.min(10, Math.max(1, Math.floor(s.n / 2)));
   if (!(s.stepPct > 0 && s.n >= 3)) errs.push("档距要为正,档数至少 3");
   else if ((hn * s.stepPct) / 100 >= 1) errs.push("即期下跌幅度到了 100%,缩小档距或档数");
   const nodes = pillars(term, mkt, asof, cal), curve = mkt.sigma > 0 ? buildVolCurve(asof, nodes, term.weekend, eventMap(validEvents(term))) : null;

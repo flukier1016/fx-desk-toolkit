@@ -7,7 +7,7 @@ import { fwd } from "../lib/gk";
 import { useMarket } from "../state/useMarket";
 import { isRecord, load, num, oneOf, save } from "../state/store";
 import { pairConv } from "../lib/conventions";
-import { marketErrors } from "../lib/marketState";
+import { marketErrors, PRICING } from "../lib/marketState";
 import { fmt, fmtPct } from "../lib/format";
 import { Btn, Card, Errors, Field, Note, Row, Seg, Select, SmileNote, Table, VvNote } from "../components/ui";
 import { Legend, LineChart } from "../components/chart";
@@ -42,7 +42,7 @@ export default function Structures() {
   const set = (patch: Levels) => setSt((x) => ({ ...x, levels: { ...x.levels, [slot]: { ...x.levels[slot], ...patch } } }));
 
   const smile = useMemo(() => pairSmile(mkt.pair, { S, rd, rf, T, sigma, rr25, bf25 }), [mkt.pair, S, rd, rf, T, sigma, rr25, bf25]);
-  const errs = marketErrors(mkt, ["rr25", "bf25"]);
+  const errs = marketErrors(mkt, [...PRICING, "notional", "rr25", "bf25"]);
   if (errs.length === 0 && !smile) errs.push("微笑页的 RR/BF 推不出正常的微笑,先去那边修正");
   const vv = errs.length || !smile ? null : vannaVolga({ S, rd, rf, T, sigma, smile });
   const st = vv && smile && buildStructure(id, dir, { S, rd, rf, T, sigma, vol: smile.vol, vv }, K, id === "ko-forward" ? B : cap);

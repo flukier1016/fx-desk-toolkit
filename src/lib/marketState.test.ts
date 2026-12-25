@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { DEFAULT_MARKET, defaultMarket, marketErrors, patchMarket, sanitizeMarket, parseMarketJson, switchPair, remember } from "./marketState";
+import { DEFAULT_MARKET, defaultMarket, isPair, marketErrors, patchMarket, PRICING, sanitizeMarket, parseMarketJson, switchPair, remember } from "./marketState";
 import { PAIRS, defaultDelta } from "./conventions";
 import { calibrateSabr } from "./sabr";
 import { smileStrikes } from "./smile";
@@ -15,6 +15,14 @@ describe("市场参数的读回与导入", () => {
     expect(marketErrors({ ...DEFAULT_MARKET, T: 100 })).toEqual([]);
     expect(marketErrors({ ...DEFAULT_MARKET, T: 365 })).toHaveLength(1);
     expect(sanitizeMarket({ ...DEFAULT_MARKET, T: 1e12 }).state.T).toBe(DEFAULT_MARKET.T);
+  });
+  it("波动率超过 500% 视为填错:提示、不进存档、不进导入", () => {
+    expect(marketErrors({ ...DEFAULT_MARKET, sigma: 5 })).toEqual([]); expect(marketErrors({ ...DEFAULT_MARKET, sigma: 5.01 })).toEqual(["波动率 σ 要填正数,不超过 500%"]);
+    expect(sanitizeMarket({ ...DEFAULT_MARKET, sigma: 1e4 })).toEqual({ state: DEFAULT_MARKET, fixed: ["sigma"] });
+  });
+  it("只查点名的参数:这一页用不到的空着不拦,用得到的照样拦", () => {
+    const blank = { ...DEFAULT_MARKET, sigma: NaN, notional: NaN };
+    expect(marketErrors(blank, ["S", "rd", "rf"])).toEqual([]); expect(marketErrors(blank, PRICING)).toHaveLength(1); expect(marketErrors(blank)).toHaveLength(2);
   });
   it("清空输入框后刷新:NaN 存成 null,读回时换成默认值而不是崩页", () => {
     const saved = JSON.parse(JSON.stringify({ ...DEFAULT_MARKET, S: NaN, notional: NaN }));
@@ -54,6 +62,8 @@ describe("切换货币对", () => {
     box = patchMarket(box, { pair: "USDJPY", sigma: 0.12 }); expect(box.mkt).toEqual({ ...defaultMarket("USDJPY"), sigma: 0.12, T: 0.5 });
     box = patchMarket(box, { pair: "USDCNY" }); expect(box.mkt).toEqual({ ...defaultMarket("USDCNY"), S: 7.1234, T: 0.5 });
     expect(patchMarket(box, { pair: "USDJPY" }).mkt.sigma).toBe(0.12);
+    // 没收录的货币对没有行情:名字不换,同时改的别的参数照改,记忆不动
+    expect(isPair("USDCHF")).toBe(false); expect(patchMarket(box, { pair: "USDCHF", T: 1 })).toEqual({ mkt: { ...box.mkt, T: 1 }, memory: box.memory });
   });
   it("记忆里的坏值不会带回来", () => {
     expect(switchPair(DEFAULT_MARKET, "GBPUSD", { GBPUSD: { ...defaultMarket("GBPUSD"), S: NaN } }).S).toBe(1.27);

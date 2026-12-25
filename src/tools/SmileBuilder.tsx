@@ -4,7 +4,7 @@ import { pchip, smileNodes, type SmileQuotes } from "../lib/smile";
 import { buildSmile } from "../lib/surface";
 import { strikeFromDelta, type DeltaConv } from "../lib/gk";
 import { useMarket } from "../state/useMarket";
-import { marketErrors, type MarketState } from "../lib/marketState";
+import { marketErrors, PRICING, type MarketState } from "../lib/marketState";
 import { ATM_LABEL, BF_LABEL, CONV_LABEL, CONVS, defaultDelta, pairConv, type AtmConv, type BfConv } from "../lib/conventions";
 import { fmt, fmtPct, fmtSigned } from "../lib/format";
 import { Card, Check, Errors, Field, Note, Row, Seg, Select } from "../components/ui";
@@ -24,7 +24,7 @@ export default function SmileBuilder() {
   const conv = mine.conv ?? own, atm = mine.atm ?? c.atm, bf = mine.bf ?? c.bf;
 
   const model = useMemo(() => buildSmile({ S, rd, rf, T, sigma, rr25, bf25, rr10, bf10 }, conv, use10, atm, bf), [S, rd, rf, T, sigma, rr25, bf25, rr10, bf10, conv, use10, atm, bf]);
-  const errs = marketErrors(mkt, use10 ? ["rr25", "bf25", "rr10", "bf10"] : ["rr25", "bf25"]);
+  const errs = marketErrors(mkt, [...PRICING, "rr25", "bf25", ...(use10 ? (["rr10", "bf10"] as const) : [])]);
   if (errs.length === 0 && !model) errs.push("这组报价推不出正常的微笑:翼波动率为负,或行权价次序颠倒");
   const has10 = use10 && Number.isFinite(model?.bf10);
   if (errs.length === 0 && use10 && !has10) errs.push("10Δ 报价推不出正常的两翼:波动率为负,或 10Δ 行权价跑到 25Δ 里面;图上只画 25Δ 以内");

@@ -31,9 +31,10 @@ export const DEFAULT_MARKET: MarketState = defaultMarket("USDCNY");
 
 const FIELDS = [...PAIR_FIELDS, "T", "notional"] as const;
 const POSITIVE = new Set<string>(["S", "sigma", "T", "notional"]);
-const MAX_T = 100; // 年;再大就是把天数填进了年数
-const valid = (k: string, v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && (!POSITIVE.has(k) || v > 0) && (k !== "T" || v <= MAX_T);
-const isPair = (x: unknown): x is string => typeof x === "string" && PAIRS.some((p) => p.symbol === x);
+const MAX: Record<string, number> = { T: 100, sigma: 5 }; // 期限 100 年、波动率 500%:再大就是单位填错了
+const valid = (k: string, v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && (!POSITIVE.has(k) || v > 0) && !(v > MAX[k]);
+/** 本工具收录了这个货币对 */
+export const isPair = (x: unknown): x is string => typeof x === "string" && PAIRS.some((p) => p.symbol === x);
 
 /** 读回存档或导入文件:逐字段校验,坏字段换回该货币对的默认值并列出名字。
  *  输入框清空时状态是 NaN,存成 JSON 会变 null;原样读回会让 mkt.S.toFixed 之类直接崩页。 */
@@ -54,10 +55,12 @@ const LABEL: Record<string, string> = {
   S: "即期 S", rd: "本币利率 rd", rf: "外币利率 rf", sigma: "波动率 σ", T: "期限 T", notional: "名义",
   rr25: "25Δ RR", bf25: "25Δ BF", rr10: "10Δ RR", bf10: "10Δ BF",
 };
-/** 列出不能用的全局参数;extra 里点名本页还要用到的微笑报价 */
-export function marketErrors(m: MarketState, extra: (keyof MarketState)[] = []): string[] {
-  return (["S", "rd", "rf", "sigma", "T", "notional", ...extra] as const)
-    .filter((k) => !valid(k, m[k])).map((k) => `${LABEL[k]} 要填${k === "T" ? `正数,单位是年,不超过 ${MAX_T}` : POSITIVE.has(k) ? "正数" : "数字"}`);
+/** 期权定价要用的五个参数 */
+export const PRICING = ["S", "rd", "rf", "sigma", "T"] as const;
+/** 列出不能用的全局参数;keys 是这一页真正用到的,用不到的空着也不拦 */
+export function marketErrors(m: MarketState, keys: readonly (keyof MarketState)[] = [...PRICING, "notional"]): string[] {
+  const limit: Record<string, string> = { T: `,单位是年,不超过 ${MAX.T}`, sigma: `,不超过 ${MAX.sigma * 100}%` };
+  return keys.filter((k) => !valid(k, m[k])).map((k) => `${LABEL[k]} 要填${POSITIVE.has(k) ? "正数" : "数字"}${limit[k] ?? ""}`);
 }
 
 /** 切换货币对:有记忆就恢复上次的一套参数,没有就用初值;期限和名义保留 */
@@ -69,11 +72,11 @@ export function remember(memory: PairMemory, m: MarketState): PairMemory {
   return { ...memory, [m.pair]: own };
 }
 export interface MarketBox { mkt: MarketState; memory: PairMemory }
-/** 改几个参数。换货币对时先记住现在这一套,切回来能恢复 */
-export function patchMarket({ mkt, memory }: MarketBox, patch: Partial<MarketState>): MarketBox {
-  if (!patch.pair || patch.pair === mkt.pair) return { mkt: { ...mkt, ...patch }, memory };
+/** 改几个参数。换货币对时先记住现在这一套,切回来能恢复;没收录的货币对不切:没有它的行情,名字换了数还是别人的 */
+export function patchMarket({ mkt, memory }: MarketBox, { pair, ...patch }: Partial<MarketState>): MarketBox {
+  if (!isPair(pair) || pair === mkt.pair) return { mkt: { ...mkt, ...patch }, memory };
   const kept = remember(memory, mkt);
-  return { mkt: { ...switchPair(mkt, patch.pair, kept), ...patch }, memory: kept };
+  return { mkt: { ...switchPair(mkt, pair, kept), ...patch }, memory: kept };
 }
 
 /** 导入 JSON:接受“导出”的市场参数,也接受头寸簿导出文件里的 market 段。没有任何可用字段时返回 null */

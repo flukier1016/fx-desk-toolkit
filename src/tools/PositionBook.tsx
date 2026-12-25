@@ -3,8 +3,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useMarket, usePairParam } from "../state/useMarket";
 import { isRecord, save } from "../state/store";
 import { BOOK_KEY, loadBook } from "../state/bookStore";
-import { pairConv, PAIRS, TENORS } from "../lib/conventions";
-import { marketErrors } from "../lib/marketState";
+import { pairConv, TENORS } from "../lib/conventions";
+import { isPair, marketErrors, PRICING } from "../lib/marketState";
 import { addDays, parseIso, toIso, today } from "../lib/dates";
 import { bucketRisk, parseBook, totalRisk, valueBook, type Position, type Risk } from "../lib/book";
 import type { CP } from "../lib/gk";
@@ -58,7 +58,7 @@ export default function PositionBook() {
     setMsg(got.length === 0 ? "没有读到头寸" : `导入 ${fresh.length} 笔${got.length > fresh.length ? `,跳过已有的 ${got.length - fresh.length} 笔` : ""}${total > got.length ? `,有 ${total - got.length} 笔读不懂,没有导入` : ""}`);
   };
 
-  const errs = marketErrors(mkt), ok = errs.length === 0;
+  const errs = marketErrors(mkt, vol === "trade" ? ["S", "rd", "rf", "T"] : PRICING), ok = errs.length === 0;
   const rows = useMemo(() => (ok ? valueBook(book, mkt, now, vol) : []), [ok, book, mkt, now, vol]);
   const sum = totalRisk(rows), buckets = bucketRisk(rows);
   const live = rows.filter((r) => r.status === "live").length, others = rows.length - live;
@@ -161,14 +161,14 @@ export default function PositionBook() {
               <tbody>
                 {(ok ? rows : book.map((p) => ({ p, status: "bad" as const, days: NaN, risk: null }))).map(({ p, status, days, risk }) => (
                   <tr key={p.id} className={`border-b border-line/40 last:border-0 ${risk ? "" : "text-mute"}`}>
-                    <td className="py-1.5 pr-3 text-left">{p.pair === mkt.pair ? p.pair : <button type="button" className="underline decoration-dotted underline-offset-4" onClick={() => setMkt({ pair: p.pair })} title={`切换到 ${p.pair}`}>{p.pair}</button>}</td>
+                    <td className="py-1.5 pr-3 text-left">{p.pair === mkt.pair || !isPair(p.pair) ? p.pair : <button type="button" className="underline decoration-dotted underline-offset-4" onClick={() => setMkt({ pair: p.pair })} title={`切换到 ${p.pair}`}>{p.pair}</button>}</td>
                     <td className={`pr-3 text-left font-sans ${risk ? (p.side === "buy" ? "text-forest" : "text-crimson") : ""}`}>{p.side === "buy" ? "买" : "卖"}</td>
                     <td className="pr-3 text-left">{p.cp === "call" ? "Call" : "Put"}</td>
                     <td className="pl-3">{fmt(p.K, pairConv(p.pair).spotPrecision)}</td>
                     <td className="pl-3">{p.expiry ?? "跟随 T"}{status === "live" && <span className="text-mute"> ({fmt(days, 0)}天)</span>}</td>
                     <td className="pl-3">{fmtPct(p.sigma, 2)}</td><td className="pl-3">{fmt(p.notional, 0)}</td>
                     {risk ? COLS.map((x) => <td key={x.k} className={`pl-3 ${tone(risk[x.k])}`}>{x.k === "pv" ? fmtSigned(risk.pv) : fmt(risk[x.k], 0)}</td>)
-                      : <td colSpan={COLS.length} className="pl-3 font-sans">{status === "other-pair" && !PAIRS.some((x) => x.symbol === p.pair) ? "本工具没有这个货币对,不计入" : STATUS[status]}</td>}
+                      : <td colSpan={COLS.length} className="pl-3 font-sans">{status === "other-pair" && !isPair(p.pair) ? "本工具没有这个货币对,不计入" : STATUS[status]}</td>}
                     <td className="max-w-40 truncate pl-4 text-left font-sans text-slate2" title={p.note}>{p.note}</td>
                     <td className="pl-2"><RemoveBtn label={`删除 ${p.side === "buy" ? "买" : "卖"} ${p.cp === "call" ? "Call" : "Put"} ${plain(p.K, pairConv(p.pair).spotPrecision)}`} onClick={() => setBook((b) => b.filter((x) => x.id !== p.id))} /></td>
                   </tr>

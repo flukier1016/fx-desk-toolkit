@@ -15,7 +15,7 @@ export default function CipCalc() {
   const { mkt, setMkt } = useMarket();
   const { S, rd, rf, T } = mkt;
   const c = pairConv(mkt.pair), prec = c.spotPrecision, days = T * 365;
-  const errs = marketErrors(mkt), ok = errs.length === 0;
+  const errs = marketErrors(mkt, ["S", "rd", "rf", "T"]), ok = errs.length === 0;
 
   const F = forwardRate(S, rd, rf, T, "continuous"), pts = swapPoints(S, F, c.pipFactor);
 

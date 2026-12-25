@@ -30,7 +30,7 @@ export default function ValueDates() {
   const [edits, setEdits] = useState<Edits>(() => load(KEY, parse, {}));
   useEffect(() => save(KEY, edits), [edits]);
   const mine = edits[mkt.pair] ?? {};
-  const trade = parseIso(tradeIso), errs = marketErrors(mkt);
+  const trade = parseIso(tradeIso), errs = marketErrors(mkt, ["S", "rd", "rf"]);
   if (!Number.isFinite(trade)) errs.push("交易日没有填对");
   else if (isWeekend(trade)) errs.push("周末没有即期交易,换一个工作日");
   const ok = errs.length === 0;

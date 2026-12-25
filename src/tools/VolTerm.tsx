@@ -7,6 +7,7 @@ import { useMarket } from "../state/useMarket";
 import { save } from "../state/store";
 import { eventMap, KEY, loadVolTerm, pillars, TEN, validEvents, workday, type Ev, type Saved } from "../state/volterm";
 import { pairConv } from "../lib/conventions";
+import { marketErrors } from "../lib/marketState";
 import { fmt, fmtPct, plain, toTsv } from "../lib/format";
 import { Btn, Card, CellInput, CopyBtn, DateField, Errors, Field, FlashBtn, Note, RemoveBtn, Row, Table } from "../components/ui";
 import { Legend, LineChart } from "../components/chart";
@@ -27,12 +28,13 @@ export default function VolTerm() {
   const nodes = pillars(st, mkt, asof, cal), filled = TEN.some((t) => mine[t.label] > 0);
   const rows = nodes.length ? TEN.map((t) => ({ label: t.label, day: optionDates(asof, t, cal).expiry })) : [];
   const evs = validEvents(st);
-  const curve = nodes.length ? buildVolCurve(asof, nodes, st.weekend, eventMap(evs)) : null;
+  const noTop = marketErrors(mkt, filled ? [] : ["sigma", "T"]); // 填过报价就用不到顶部的 σ 和 T
+  const curve = nodes.length && !noTop.length ? buildVolCurve(asof, nodes, st.weekend, eventMap(evs)) : null;
 
   const errs: string[] = [];
   if (!Number.isFinite(asof)) errs.push("起算日没有填对");
   else if (isWeekend(asof)) errs.push("起算日要选工作日");
-  if (!(mkt.sigma > 0)) errs.push("顶部的波动率 σ 要填正数");
+  errs.push(...marketErrors(mkt, ["S"]), ...noTop);
   if (!(st.weekend >= 0)) errs.push("周末权重要填 0 或正数");
   const wrong = TEN.filter((t) => Number.isFinite(mine[t.label]) && !(mine[t.label] > 0));
   if (wrong.length) errs.push(`${wrong.map((t) => t.label).join("、")} 的波动率要填正数,现在没有采用`);

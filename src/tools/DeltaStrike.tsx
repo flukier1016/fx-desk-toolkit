@@ -3,7 +3,7 @@ import { useMemo, useState } from "react";
 import { gk, strikeFromDelta, atmStrike, deltaIn, dnsKind, fwd, type CP } from "../lib/gk";
 import { useMarket, usePairParam } from "../state/useMarket";
 import { pairConv, defaultDelta, CONV_LABEL, CONVS } from "../lib/conventions";
-import { marketErrors } from "../lib/marketState";
+import { marketErrors, PRICING } from "../lib/marketState";
 import { fmt, fmtPct } from "../lib/format";
 import { Card, Errors, Field, Row, Note, Seg, Btn } from "../components/ui";
 
@@ -18,7 +18,7 @@ export default function DeltaStrike() {
   const [deltaPct, setDeltaPct] = useState(25);
   const [K, setK] = usePairParam((m) => +(m.S * 1.0125).toFixed(pairConv(m.pair).spotPrecision));
 
-  const errs = marketErrors(mkt), deltaOk = deltaPct > 0 && deltaPct < 100;
+  const errs = marketErrors(mkt, PRICING), deltaOk = deltaPct > 0 && deltaPct < 100;
   const F = fwd(S, rd, rf, T);
   const strikes = useMemo(
     () => CONVS.map((conv) => ({ conv, K: strikeFromDelta(cp, deltaPct / 100, S, rd, rf, sigma, T, conv) })),

@@ -21,13 +21,14 @@
 
 ```
 L4  UI 工具页       src/tools/*.tsx          一个工具=一个文件,只做展示与交互
-L3  状态层          src/state/market.tsx     全局市场参数(Context+localStorage)
-L2  市场域引擎      src/lib/{smile,sabr,cip,strategy,ladder,pnl,conventions}.ts
+L3  状态层          src/state/*                全局市场参数(Context)、localStorage 读写
+L2  市场域引擎      src/lib/{conventions,smile,surface,sabr,cip,strategy,structures,ladder,pnl,book,
+                             ndf,cross,volterm,calendar,holidays,dates,clock,marketState,…}.ts
 L1  模型层          src/lib/{gk,barrier,digital}.ts
 L0  数值原语        src/lib/norm.ts           Φ / φ / Φ⁻¹(高精度)
         ↑ 纯 TypeScript、零 DOM、零依赖 —— 这是可迁移性的根基
-共享 UI 原子        src/components/ui.tsx     Card/Field/Select/Row/Note/fmt
-跨切面组件          src/components/{MarketBar,SelfTestPanel}.tsx
+共享 UI 原子        src/components/ui.tsx     Card/Field/Select/Row/Table/Note;图表在 chart.tsx
+跨切面组件          src/components/{MarketBar,SelfTestPanel,ToolBoundary}.tsx
 ```
 
 **铁律**:
@@ -49,11 +50,11 @@ L0  数值原语        src/lib/norm.ts           Φ / φ / Φ⁻¹(高精度)
 | **往返/交叉** | 正反变换复原;与独立算法对拍 | delta→K→delta;CIP 的 F 反推 rd;解析希腊字母 vs 有限差分;rf=0 退化 BS 经典值 10.4506 |
 
 落点在三处:
-- **`src/lib/*.test.ts`**(vitest,40 个断言,含 200 组种子随机参数扫描)——CI/本地跑;
-- **`src/lib/selftest.ts` + 引擎自检面板**——15 项同源不变量在**用户浏览器里**实时跑(右上角"✓ 引擎自检"),让使用者当场确认"这份文件算得对";
+- **`src/lib/*.test.ts`**(vitest,254 个用例,含随机参数扫描、409 个公开文献里的印刷值、固定数值断言)——CI/本地跑;
+- **`src/lib/selftest.ts` + 引擎自检面板**——24 项同源检查在**用户浏览器里**实时跑(右上角"✓ 引擎自检"),让使用者当场确认"这份文件算得对";
 - **规矩**:改任何 lib 函数,必须先跑 `npm test`;新模型没配不变量不许合入。
 
-> 为什么选不变量而不是"标准答案表"?因为标准答案自己可能错、且覆盖不了参数空间;恒等式在**所有**参数下成立,一条顶一万条用例。
+> 不变量覆盖整个参数空间,但拦不住“整体反号”“漏乘名义”这类错误:审查时植入 31 个这样的错误,只靠不变量放过了 26 个。所以另配公开文献的印刷值和固定数值断言(`published.test.ts`、`golden.test.ts`)。
 
 ---
 
@@ -65,7 +66,7 @@ L0  数值原语        src/lib/norm.ts           Φ / φ / Φ⁻¹(高精度)
 2. **配不变量**:在同目录 `*.test.ts` 加恒等式/极限/往返 ≥3 条,`npm test` 全绿。
 3. **(可选)接入自检**:把最核心的 1 条不变量加进 `selftest.ts`(浏览器面板会自动多一行)。
 4. **写工具页**:`src/tools/Dv01Calc.tsx`,默认导出组件;市场参数用 `useMarket()`,惯例用 `pairConv(mkt.pair)`,UI 用 `components/ui.tsx` 原子;图表手写 SVG。
-5. **注册**:在 `src/App.tsx` 的 `tools` 数组加一行(id/名称/分组/lazy import)——导航、懒加载、键盘切换自动生效。
+5. **注册**:在 `src/App.tsx` 的 `tools` 数组加一行(id/名称/分组/组件)——导航、`#id` 网址、键盘切换自动生效。
 6. **登记文档**:README 工具表加一行。
 
 **调整一个市场惯例**(如新增货币对):只改 `conventions.ts` 的 `PAIRS` 一行,全部工具自动生效。
@@ -76,14 +77,18 @@ L0  数值原语        src/lib/norm.ts           Φ / φ / Φ⁻¹(高精度)
 
 | Key | 内容 | 谁写 |
 |-----|------|------|
-| `fx-market-v1` | 全局市场参数 | MarketBar / setMkt |
-| `fx-cur-tool` | 当前工具页 | App |
-| `fx-theme` | 深/浅主题 | App |
 | `eod-draft` | 当日小结草稿 | EODSummary |
+| `fx-barrier-v3` | 障碍合约参数 | BarrierPricer |
 | `fx-book-v1` | 头寸簿 | PositionBook |
-| `fx-strategy-legs-v1` | 策略腿 | StrategyBuilder |
-| `fx-barrier-v2` | 障碍合约参数 | BarrierPricer |
+| `fx-cur-tool` | 当前工具页 | App |
+| `fx-market-pairs-v1` | 各货币对上次用的参数 | market |
+| `fx-market-v1` | 全局市场参数 | market |
+| `fx-quiz-known-v1` | 速练卡掌握情况 | Flashcards |
 | `fx-scenario-ladder-v1` | 矩阵设置 | ScenarioLadder |
+| `fx-strategy-legs-v1` | 旧版策略腿,只在第一次读 | StrategyBuilder |
+| `fx-strategy-v2` | 策略腿,按货币对 | StrategyBuilder |
+| `fx-theme` | 深/浅主题(没选过就跟随系统) | App |
+| `fx-volterm-v1` | ATM 期限结构、周末权重、事件日 | VolTerm |
 
 原则:**只用 localStorage、只存用户自己输入的东西**;"重置/清空"按钮必须提供;导出/导入走剪贴板或本地文件,不走网络。清除全部痕迹 = 浏览器清站点数据。
 
@@ -105,7 +110,7 @@ L0  数值原语        src/lib/norm.ts           Φ / φ / Φ⁻¹(高精度)
 | 目标 | 路径 |
 |------|------|
 | **Node 脚本/CLI** | 直接 `import` `src/lib/*`(无需改动),tsx/ts-node 运行 |
-| **Python** | 逐函数翻译:`norm.ts`(West Φ + Acklam Φ⁻¹ 均有 Python 等价物 `scipy.stats.norm`)→ `gk.ts` → 其余;然后**把 `*.test.ts` 的断言翻成 pytest**——不变量过了,翻译就对了 |
+| **Python** | 逐函数翻译:`norm.ts`(Python 里直接用 `scipy.stats.norm`)→ `gk.ts` → 其余;然后**把 `*.test.ts` 的断言翻成 pytest**——不变量过了,翻译就对了 |
 | **Excel/VBA** | 公式在各文件头注释 + 《随机分析与FX定价·完整版》对应章节;不变量做成核对单元格 |
 | **真后端服务** | lib 原样打包为 npm 包 → Node API 服务;UI 换数据源;此时才需要鉴权/审计等真后端关切 |
 | **另一套 UI** | 引擎不动;`tools/` 与 `components/` 重写即可(约定:工具页只依赖 lib+state+ui 三个入口) |
@@ -118,6 +123,6 @@ L0  数值原语        src/lib/norm.ts           Φ / φ / Φ⁻¹(高精度)
 
 - 期权模型为 **GK 闭式解 + SABR(Hagan 近似,β=1)微笑**;未实现美式/局部波动率/SABR 精确 PDE。深度实值处 vega→0,σ 不可辨识——**价格才是良态不变量**(方法论教训,见 engine3.test.ts)。
 - 触碰期权为**到期支付**口径;触碰即付(pay-at-hit)口径不同,未实现。
-- 时钟的夏令时为**固定口径**(北京时间夏令偏移),11 月/3 月切换后差 1 小时,页内已注明。
-- 期限 T 用年化数字 + 速选;未做节假日日历(实盘 settle/expiry 规则以台子为准)。
+- 时钟用浏览器自带的时区数据换算,夏令时自动切换。
+- 期限 T 用年化数字 + 速选;起息日页另有 10 个币种的假日表,到 2027-12-31 为止,`holidays.ts` 每年要更新。
 - 所有输出**教育与自查用途**,非投资建议,以台子系统为准。

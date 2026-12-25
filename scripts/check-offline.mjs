@@ -23,9 +23,9 @@ if (!chrome) fail("找不到 Chrome,用环境变量 CHROME 指定可执行文件
 const open = async (hash) => {
   const profile = mkdtempSync(join(tmpdir(), "fx-offline-"));
   try {
-    const { stdout } = await run(chrome, ["--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check", `--user-data-dir=${profile}`,
+    const { stdout } = await run(chrome, ["--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--disable-features=MacAppCodeSignClone", `--user-data-dir=${profile}`,
       "--host-resolver-rules=MAP * ~NOTFOUND", "--virtual-time-budget=4000", "--dump-dom", pathToFileURL(file).href + hash], { maxBuffer: 32 * 1024 * 1024, timeout: 60_000 });
-    return stdout;
+    return stdout.replace(/<script\b[\s\S]*?<\/script>/gi, ""); // 只看渲染出来的页面,内联脚本里的字符串不算
   } finally { rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); }
 };
 

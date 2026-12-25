@@ -6,15 +6,15 @@
 
 **外汇期权定价、市场与风险的随身工具箱：纯本地计算，一个 HTML 文件双击即用。**
 
-13 个工具覆盖定价、市场、风险和日常四组；每个公式都有不变量测试兜底，<br>
+18 个工具覆盖定价、市场、风险和日常四组；每个公式都有不变量测试兜底，<br>
 右上角“引擎自检”在你的浏览器里实时验算，全绿才说明这份文件算得对。
 
-[十三个工具](#十三个工具) &nbsp;·&nbsp; [正确性](#正确性不变量方法论) &nbsp;·&nbsp; [使用](#使用) &nbsp;·&nbsp; [隐私](#隐私与边界)
+[十八个工具](#十八个工具) &nbsp;·&nbsp; [正确性](#正确性不变量方法论) &nbsp;·&nbsp; [使用](#使用) &nbsp;·&nbsp; [隐私](#隐私与边界)
 
 ![React 19](https://img.shields.io/badge/React-19-1E2761?style=flat-square)
-![TypeScript](https://img.shields.io/badge/TypeScript-5-1E2761?style=flat-square)
+![TypeScript](https://img.shields.io/badge/TypeScript-6-1E2761?style=flat-square)
 ![Tailwind 4](https://img.shields.io/badge/Tailwind-4-1E2761?style=flat-square)
-![tests](https://img.shields.io/badge/tests-40%20passed-0F766E?style=flat-square)
+![tests](https://img.shields.io/badge/tests-254%20passed-0F766E?style=flat-square)
 ![offline](https://img.shields.io/badge/%E6%95%B0%E6%8D%AE-%E4%B8%8D%E5%87%BA%E6%B5%8F%E8%A7%88%E5%99%A8-B7791F?style=flat-square)
 ![license](https://img.shields.io/badge/license-MIT-0F766E?style=flat-square)
 
@@ -39,6 +39,10 @@
 <td width="50%"><img src="docs/images/pnl.jpg" alt="PnL 归因"><br><sub><b>PnL 归因</b>：Delta、Gamma、Vega、Theta、Carry 瀑布，期权模式全重估给出残差</sub></td>
 <td width="50%"><img src="docs/images/ladder.jpg" alt="情景矩阵"><br><sub><b>情景矩阵</b>：即期 × 波动率冲击热力网格，逐格重估，一键复制进 Excel</sub></td>
 </tr>
+<tr>
+<td width="50%"><img src="docs/images/structures.jpg" alt="客户结构"><br><sub><b>客户结构</b>：区间远期、参与远期、海鸥、敲出远期，反解零成本的另一头</sub></td>
+<td width="50%"><img src="docs/images/dates.jpg" alt="起息日"><br><sub><b>起息日</b>：按假日表推算交割日和期权到期日，零散日期插值掉期点</sub></td>
+</tr>
 </table>
 
 <p align="center">
@@ -47,7 +51,7 @@
 <sub>34 张翻面速练卡；手机上也能用</sub>
 </p>
 
-## 十三个工具
+## 十八个工具
 
 | 组 | 工具 | 干什么 |
 |----|------|--------|
@@ -56,12 +60,17 @@
 | 定价 | **数字·触碰** ★ | 现金/资产数字、one-touch/no-touch(含对称性自检行) |
 | 定价 | **障碍期权** | 8 种敲入敲出闭式解 + BGK 修正 + in–out 平价自检 |
 | 定价 | **组合策略** ★ | 多腿构建(5 预设),净希腊字母 + 损益图 + **各腿取微笑σ(SABR)** |
-| 市场 | **微笑曲线** | ATM·RR·BF 重建 σ(Δ) + **SABR 三点校准**(α/ρ/ν + 行权价空间曲线) |
+| 定价 | **客户结构** | 区间远期、参与远期、海鸥、敲出远期：反解零成本的另一头，画出到期实际汇率 |
+| 市场 | **微笑曲线** | ATM·RR·BF(市场宽跨或两翼均值)重建 σ(Δ) + **SABR 三点校准**(α/ρ/ν + 行权价空间曲线) |
+| 市场 | **期限结构** | 总方差插值，周末和事件日可加权；零散到期日 σ 与远期 σ |
 | 市场 | **掉期点·CIP** | 理论远期两口径;市场价反推隐含利率与交叉货币基差 |
-| 市场 | **外汇时钟** | 北京时间 session 带 + 9:15 中间价等关键时点倒计时 |
+| 市场 | **起息日** | 按 10 个币种的假日表推算即期日、远期日、期权到期日；零散日期掉期点插值 |
+| 市场 | **NDF** | CNY、KRW、TWD、INR 的隐含收益率、境内外价差、结算额与估值 |
+| 市场 | **交叉汇率** | 两组美元双边价合成交叉盘，三角套利检查，波动率与相关性互算 |
+| 市场 | **外汇时钟** | 北京时间 session 带(各地夏令时自动换算) + 9:15 中间价等关键时点倒计时 |
 | 风险 | **情景矩阵** ★ | spot×vol 冲击热力网格(逐格重估)+ **复制 TSV 进 Excel** |
-| 风险 | **PnL 归因** | Δ/Γ/vega/θ/carry 瀑布;期权模式全重估出 residual |
-| 风险 | **头寸簿** ★ | 本地记账 + 全局参数实时重估,净 delta/vega/theta 汇总 |
+| 风险 | **PnL 归因** | Δ/Γ/vega/vanna/volga/θ/carry 瀑布;期权模式全重估出 residual |
+| 风险 | **头寸簿** ★ | 本地记账 + 全局参数实时重估,按到期分桶汇总希腊字母 |
 | 日常 | **考前速练** | 34 张翻面卡(速查卡/考前 28 题精华) |
 | 日常 | **当日小结** | 每日小结生成器,自动带行情快照,一键复制 |
 
@@ -69,9 +78,9 @@
 
 ## 正确性：不变量方法论
 
-- 引擎（L0 到 L2 层纯 TypeScript，零依赖、不碰 DOM）配 vitest 用例，目前共 40 个：恒等式（平价关系、Δ_pa ≡ Δ_spot − V/S、敲入加敲出等于香草、数字期权 C + P = e^(−rd·T)、一触即付与不触碰互补、策略等于各腿之和）、
+- 引擎（L0 到 L2 层纯 TypeScript，零依赖、不碰 DOM）配 vitest 用例，目前共 254 个，其中包括 409 个公开文献里的印刷值：恒等式（平价关系、Δ_pa ≡ Δ_spot − V/S、敲入加敲出等于香草、数字期权 C + P = e^(−rd·T)、一触即付与不触碰互补、策略等于各腿之和）、
   极限（障碍远去趋于香草、BGK 修正收敛）、往返（delta 与行权价互算、CIP 反解）、交叉对拍（数值希腊字母、BS 经典值 10.4506）。
-- 右上角 **“✓ 引擎自检”**：同源的 15 项不变量在你的浏览器里实时跑，全绿才说明这份文件算得对。
+- 右上角 **“✓ 引擎自检”**：同源的 24 项检查在你的浏览器里实时跑，全绿才说明这份文件算得对。
 - 方法论详见 [ARCHITECTURE.md §2](ARCHITECTURE.md)。
 
 ## 使用
@@ -79,7 +88,7 @@
 ```bash
 npm install
 npm run dev      # 开发（Alt + ←/→ 切换工具；右上角切换深浅主题）
-npm test         # 40 个用例（数值不变量为主）
+npm test         # 254 个用例（不变量、公开文献印刷值、固定数值）
 npm run build    # → dist/index.html，单文件自包含
 ```
 

@@ -11,7 +11,7 @@
 ![License](https://img.shields.io/badge/license-MIT-0F766E?style=flat-square)
 </div>
 
-FX Desk Toolkit collects 18 pricing, market, risk and study tools in a self-contained HTML build. Calculations run locally in the browser, and market parameters can be shared across tools. The interface and study cards are currently in Chinese; the FX clock shows Beijing time.
+FX Desk Toolkit collects 19 pricing, market, risk and study tools in a self-contained HTML build. Calculations run locally in the browser, and market parameters can be shared across tools. The interface and study cards are currently in Chinese; the FX clock shows Beijing time.
 
 <p align="center"><img src="docs/images/gk.jpg" alt="Garman–Kohlhagen option pricer" width="100%"></p>
 
@@ -33,6 +33,7 @@ FX Desk Toolkit collects 18 pricing, market, risk and study tools in a self-cont
 | Market | Cross rates | Two-way cross prices from two USD legs, triangular check, and cross volatility to correlation. |
 | Market | FX clock | Session bands and key market times in Beijing time, with each city's daylight-saving rules. |
 | Risk | Scenario matrix | Revalue across spot and volatility shocks; copy results as TSV. |
+| Risk | Vega and gamma ladder | The whole position book: vega by tenor pillar under the vol term structure, and PnL, delta, gamma and hedge size across spot moves. |
 | Risk | PnL attribution | Delta, gamma, vega, vanna, volga, theta and carry, with a full-revaluation residual in option mode. |
 | Risk | Position book | Local positions valued by pair and maturity, with Greeks by expiry bucket. |
 | Daily | Practice cards | 34 study cards for desk concepts. |

@@ -1,7 +1,8 @@
 /** 头寸簿:本地记账,按每笔自己的货币对和到期日实时重估,汇总敞口并按到期分桶 */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMarket, usePairParam } from "../state/useMarket";
-import { isRecord, load, save } from "../state/store";
+import { isRecord, save } from "../state/store";
+import { BOOK_KEY, loadBook } from "../state/bookStore";
 import { pairConv, TENORS } from "../lib/conventions";
 import { marketErrors } from "../lib/marketState";
 import { addDays, parseIso, toIso, today } from "../lib/dates";
@@ -10,7 +11,7 @@ import type { CP } from "../lib/gk";
 import { fmt, fmtPct, fmtSigned, plain, toTsv } from "../lib/format";
 import { Btn, Card, CopyBtn, DateField, Errors, Field, Note, RemoveBtn, Row, Seg, type Tone } from "../components/ui";
 
-const KEY = "fx-book-v1", LOT = 1_000_000;
+const LOT = 1_000_000;
 const COLS: { k: keyof Risk; label: string; unit: "base" | "quote"; hint?: string }[] = [
   { k: "pv", label: "现值", unit: "quote" }, { k: "delta", label: "Delta", unit: "base" },
   { k: "gamma", label: "Gamma", unit: "base", hint: "即期动 1%" }, { k: "vega", label: "Vega", unit: "quote", hint: "每 1% 波动率" },
@@ -25,9 +26,9 @@ export default function PositionBook() {
   const c = pairConv(mkt.pair), prec = c.spotPrecision;
   const now = today();
 
-  const [boot] = useState(() => { let bad = false; const book = load<Position[]>(KEY, (r) => (Array.isArray(r) ? parseBook(r, mkt, Date.now()) : null), [], () => { bad = true; }); return { book, bad }; });
+  const [boot] = useState(() => { let bad = false; const book = loadBook(mkt, () => { bad = true; }); return { book, bad }; });
   const [book, setBook] = useState(boot.book);
-  useEffect(() => save(KEY, book), [book]);
+  useEffect(() => save(BOOK_KEY, book), [book]);
   const [vol, setVol] = useState<"trade" | "market">("trade");
 
   const [side, setSide] = useState<Position["side"]>("buy");
@@ -37,7 +38,7 @@ export default function PositionBook() {
   const [notional, setNotional] = useState(mkt.notional);
   const [expiry, setExpiry] = useState(() => toIso(addDays(now, Math.round((mkt.T || 0.25) * 365))));
   const [note, setNote] = useState("");
-  const [msg, setMsg] = useState(boot.bad ? `本机的头寸存档已损坏,原文另存在浏览器存储的 ${KEY}.bak` : "");
+  const [msg, setMsg] = useState(boot.bad ? `本机的头寸存档已损坏,原文另存在浏览器存储的 ${BOOK_KEY}.bak` : "");
   const fileRef = useRef<HTMLInputElement>(null);
 
   const formErrs: string[] = [];

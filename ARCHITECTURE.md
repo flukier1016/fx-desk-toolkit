@@ -23,7 +23,7 @@
 L4  UI 工具页       src/tools/*.tsx          一个工具=一个文件,只做展示与交互
 L3  状态层          src/state/*                全局市场参数(Context)、localStorage 读写
 L2  市场域引擎      src/lib/{conventions,smile,surface,sabr,cip,strategy,structures,ladder,pnl,book,
-                             ndf,cross,volterm,calendar,holidays,dates,clock,marketState,…}.ts
+                             ndf,cross,volterm,ladders,calendar,holidays,dates,clock,marketState,…}.ts
 L1  模型层          src/lib/{gk,barrier,digital}.ts
 L0  数值原语        src/lib/norm.ts           Φ / φ / Φ⁻¹(高精度)
         ↑ 纯 TypeScript、零 DOM、零依赖 —— 这是可迁移性的根基
@@ -79,16 +79,17 @@ L0  数值原语        src/lib/norm.ts           Φ / φ / Φ⁻¹(高精度)
 |-----|------|------|
 | `eod-draft` | 当日小结草稿 | EODSummary |
 | `fx-barrier-v3` | 障碍合约参数 | BarrierPricer |
-| `fx-book-v1` | 头寸簿 | PositionBook |
+| `fx-book-v1` | 头寸簿 | PositionBook(RiskLadder 只读) |
 | `fx-cur-tool` | 当前工具页 | App |
 | `fx-market-pairs-v1` | 各货币对上次用的参数 | market |
 | `fx-market-v1` | 全局市场参数 | market |
 | `fx-quiz-known-v1` | 速练卡掌握情况 | Flashcards |
+| `fx-risk-ladder-v1` | 风险阶梯设置 | RiskLadder |
 | `fx-scenario-ladder-v1` | 矩阵设置 | ScenarioLadder |
 | `fx-strategy-legs-v1` | 旧版策略腿,只在第一次读 | StrategyBuilder |
 | `fx-strategy-v2` | 策略腿,按货币对 | StrategyBuilder |
 | `fx-theme` | 深/浅主题(没选过就跟随系统) | App |
-| `fx-volterm-v1` | ATM 期限结构、周末权重、事件日 | VolTerm |
+| `fx-volterm-v1` | ATM 期限结构、周末权重、事件日 | VolTerm(RiskLadder 只读) |
 
 原则:**只用 localStorage、只存用户自己输入的东西**;"重置/清空"按钮必须提供;导出/导入走剪贴板或本地文件,不走网络。清除全部痕迹 = 浏览器清站点数据。
 

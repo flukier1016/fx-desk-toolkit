@@ -18,6 +18,7 @@ import ValueDates from "./tools/ValueDates";
 import NdfCalc from "./tools/NdfCalc";
 import CrossRates from "./tools/CrossRates";
 import FXClock from "./tools/FXClock";
+import RiskLadder from "./tools/RiskLadder";
 import ScenarioLadder from "./tools/ScenarioLadder";
 import PnLAttrib from "./tools/PnLAttrib";
 import PositionBook from "./tools/PositionBook";
@@ -40,6 +41,7 @@ const tools = [
   { id: "cross", name: "交叉汇率", en: "Cross Rates", grp: "市场", C: CrossRates },
   { id: "clock", name: "外汇时钟", en: "FX Clock", grp: "市场", C: FXClock },
   { id: "ladder", name: "情景矩阵", en: "Scenario Ladder", grp: "风险", C: ScenarioLadder },
+  { id: "risk", name: "风险阶梯", en: "Vega & Gamma Ladder", grp: "风险", C: RiskLadder },
   { id: "pnl", name: "PnL 归因", en: "Attribution", grp: "风险", C: PnLAttrib },
   { id: "book", name: "头寸簿", en: "Position Book", grp: "风险", C: PositionBook },
   { id: "quiz", name: "考前速练", en: "Flashcards", grp: "日常", C: Flashcards },

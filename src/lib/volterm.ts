@@ -10,6 +10,8 @@ export interface VolCurve {
   vol: (day: number) => number;
   /** 两个日期之间的远期波动率;总方差下降(日历套利)时为 NaN */
   fwdVol: (from: number, to: number) => number;
+  /** 该日 σ 对各节点 σ 的偏导(按日期排好的顺序),拆分桶 vega 用 */
+  sens: (day: number) => number[];
   /** 总方差比前一个节点还低的节点 */
   broken: VolNode[];
 }
@@ -24,19 +26,29 @@ export function buildVolCurve(today: number, nodes: VolNode[], weekend = 1, even
   const span = (from: number, to: number) => { let s = 0; for (let d = addDays(from, 1); d <= to; d = addDays(d, 1)) s += weight(d); return s; };
   const pts = [{ day: today, W: 0 }, ...ns.map((n) => ({ day: n.day, W: (n.vol * n.vol * diffDays(today, n.day)) / 365 }))];
 
-  const variance = (day: number): number => {
-    if (!(day > today)) return 0;
+  // 该日落在哪两个节点之间、占这一段方差的几成
+  const place = (day: number): { i: number; share: number } => {
     let i = pts.findIndex((p) => p.day >= day);
     if (i < 0) i = pts.length - 1; // 最后一个节点之后:沿用最后一段的方差率
     const lo = pts[i - 1], hi = pts[i], whole = span(lo.day, hi.day);
     // 整段权重为 0(如只隔一个周末而周末权重取 0)时退回按日历日分摊
     const share = whole > 0 ? span(lo.day, day) / whole : diffDays(lo.day, day) / diffDays(lo.day, hi.day);
-    return lo.W + (hi.W - lo.W) * share;
+    return { i, share };
+  };
+  const variance = (day: number): number => {
+    if (!(day > today)) return 0;
+    const { i, share } = place(day);
+    return pts[i - 1].W + (pts[i].W - pts[i - 1].W) * share;
   };
   return {
     variance,
     vol: (day) => Math.sqrt((variance(day) * 365) / diffDays(today, day)),
     fwdVol: (from, to) => (to > from ? Math.sqrt(((variance(to) - variance(from)) * 365) / diffDays(from, to)) : NaN),
+    sens: (day) => {
+      const { i, share } = place(day), V = variance(day), T = diffDays(today, day) / 365;
+      // W = Σ 权重 × σᵢ²Tᵢ,σ(day) = √(W/T),所以 ∂σ/∂σᵢ = 权重 × σᵢTᵢ ÷ √(W·T)
+      return ns.map((n, k) => ((k + 1 === i ? share : k + 1 === i - 1 ? 1 - share : 0) * n.vol * diffDays(today, n.day)) / 365 / Math.sqrt(V * T));
+    },
     broken: ns.filter((_, i) => pts[i + 1].W < pts[i].W),
   };
 }

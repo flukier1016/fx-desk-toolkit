@@ -117,6 +117,7 @@ export default function StrategyBuilder() {
         </div>
         <Errors items={errs} />
         {!useSmile && <Note>预设用同一个 ATM σ 出行权价和价格;要和市场报价一致,勾选从微笑取 σ。</Note>}
+        {smile && !smile.exact && <Note><b className="text-crimson">微笑页的 RR/BF 超出 SABR 能表达的形状,这里的波动率只是近似。</b></Note>}
       </Card>
 
       <Card title="合计">

@@ -77,7 +77,7 @@ export default function Structures() {
           : <><Row k={id === "seagull" ? "封顶价以内最差" : "最差汇率"} hint={r ? `比远期${pips(better(K))}` : undefined} v={r ? fmt(K, prec) : "—"} />
             <Row k="最好汇率" hint={id !== "participating" && r ? `比远期${pips(better(r.solved))}` : undefined} v={r ? (id === "participating" ? "随行情,不封顶" : fmt(r.solved, prec)) : "—"} tone="pos" /></>}
         <Row k="期初净权利金" v={r ? `${fmt(r.net * notional, 2)} ${c.quote}` : "—"} />
-        <Note>{id === "ko-forward" ? "两条障碍腿都用 ATM 波动率,没有做微笑修正,只作参考。" : "各腿波动率取自微笑页的报价;这是没有利润加点的中间价。"}</Note>
+        <Note>{id === "ko-forward" ? "两条障碍腿都用 ATM 波动率,没有做微笑修正,只作参考。" : smile && !smile.exact ? <b className="text-crimson">微笑页的 RR/BF 超出 SABR 能表达的形状,这里的波动率只是近似。</b> : "各腿波动率取自微笑页的报价;这是没有利润加点的中间价。"}</Note>
       </Card>
 
       <Card title="拆成期权腿">

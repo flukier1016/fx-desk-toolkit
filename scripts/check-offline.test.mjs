@@ -22,12 +22,16 @@ cat "$f"
 exit 0
 `;
 
+/** 产物开头:内容安全策略和许可证,缺一样都不通过 */
+const CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:", policy = (p = CSP) => `<meta http-equiv="Content-Security-Policy" content="${p}" />`, LICENSE = "<!-- Copyright (c) Meta Platforms, Inc. -->";
+const dist = (body = "", head = policy(), tail = LICENSE) => `<html><head>${head}</head>${body}${tail}</html>`;
+
 let dir;
 const put = (name, text) => writeFileSync(join(dir, name), text);
 const check = (env = {}) => { const r = spawnSync(process.execPath, [at("./check-offline.mjs"), join(dir, "dist.html")], { env: { ...process.env, CHROME: join(dir, "chrome"), FAKE_DIR: dir, ...env }, encoding: "utf8", timeout: 20_000, killSignal: "SIGKILL" }); return { code: r.status, text: r.stdout + r.stderr, opened: readdirSync(dir).filter((f) => f.startsWith("hit-")).length }; };
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "fx-fake-chrome-"));
-  writeFileSync(join(dir, "chrome"), FAKE, { mode: 0o755 }); put("dist.html", "<html></html>"); put("home", home()); for (const id of ids) put(id, page(id));
+  writeFileSync(join(dir, "chrome"), FAKE, { mode: 0o755 }); put("dist.html", dist()); put("home", home()); for (const id of ids) put(id, page(id));
 });
 /** 假 Chrome 开头加这一段就会卡死,并记下自己的进程号 */
 const stuck = (when) => put("chrome", FAKE.replace("#!/bin/sh\n", () => `#!/bin/sh\ntrap "" TERM INT\necho $$ >> "$FAKE_DIR/pids"\ncase "$*" in ${when}) while :; do sleep 0.05; done;; esac\n`));
@@ -46,10 +50,16 @@ describe.skipIf(process.platform === "win32")("断网自检的判定", () => {
   it("某个工具什么也没画出来:报错,点名", () => { put(ids[2], page(ids[2], "")); const r = check(); expect(r.text).toContain(`没有正常渲染:${ids[2]}`); expect(r.code).toBe(1); });
   it("产物引用外部文件,包括样式里的字体和图片:报错,不开浏览器", () => {
     for (const bad of ['<script src="https://x.test/a.js"></script>', '<style>@import "https://x.test/f.css";</style>', "<style>a{background:url(https://x.test/a.png)}</style>", "<style>a{background:url('img/a.png')}</style>"]) {
-      put("dist.html", `<html>${bad}</html>`); const r = check(); expect(r.text, bad).toContain("产物引用了外部文件"); expect([r.code, r.opened], bad).toEqual([1, 0]);
+      put("dist.html", dist(bad)); const r = check(); expect(r.text, bad).toContain("产物引用了外部文件"); expect([r.code, r.opened], bad).toEqual([1, 0]);
     }
-    put("dist.html", `<html><style>a{background:url("data:image/svg+xml,x")} b{fill:url(#g)}</style><script>const s = "https://x.test/a.js";</script></html>`); expect(check().code).toBe(0); // 内嵌的不算,脚本里的字符串也不算
+    put("dist.html", dist(`<style>a{background:url("data:image/svg+xml,x")} b{fill:url(#g)}</style><script>const s = "https://x.test/a.js";</script>`)); expect(check().code).toBe(0); // 内嵌的不算,脚本里的字符串也不算
   });
+  it("内容安全策略没有、放在脚本后面、或者放宽了:报错,不开浏览器", () => {
+    const cases = [[dist("", ""), "没有内容安全策略"], [dist("", `<script>1</script>${policy()}`), "没有内容安全策略"], [dist("", policy("script-src 'unsafe-inline'")), "default-src 不是 'none'"],
+      [dist("", policy(`${CSP} https:`)), "放得太宽:https:"], [dist("", policy(`${CSP}; connect-src *`)), "放得太宽:*"], [dist("", policy(CSP.replace("'none'", "'self'"))), "放得太宽:'self'"]];
+    for (const [html, want] of cases) { put("dist.html", html); const r = check(); expect(r.text, html).toContain(want); expect([r.code, r.opened], html).toEqual([1, 0]); }
+  });
+  it("没带上 React 的许可证原文:报错", () => { put("dist.html", dist("", policy(), "")); const r = check(); expect(r.text).toContain("许可证原文"); expect([r.code, r.opened]).toEqual([1, 0]); });
   it("环境变量 CHROME 写错:报错,不悄悄换成系统的 Chrome", () => { const r = check({ CHROME: join(dir, "nope") }); expect(r.text).toContain("CHROME 指的文件不存在"); expect(r.code).toBe(1); });
   it("Chrome 卡死、不理会 SIGTERM:到时限强制结束;报错退出时不留下浏览器和临时目录", async () => {
     const tmp = join(dir, "tmp"); mkdirSync(tmp); stuck("*#*");

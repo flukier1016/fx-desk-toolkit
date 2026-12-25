@@ -21,6 +21,12 @@ const external = [
   ...(css.match(/@import[^;]+|url\(\s*["']?(?!data:|#|["'])[^)]+\)/gi) ?? []), // 样式里引的字体、图片:断网时只是悄悄换成默认的,页面看不出错
 ];
 if (external.length) fail(`产物引用了外部文件:${external.slice(0, 3).join(" ")}`);
+// 运行时才插入的图片、fetch 这些,上面查不出来,要靠产物自带的内容安全策略由浏览器挡住:它得在,得排在脚本和样式前面,来源也不能放宽
+const csp = /<meta http-equiv="Content-Security-Policy" content="([^"]*)"/i.exec(html), rules = (csp?.[1] ?? "").split(";").map((d) => d.trim().split(/\s+/));
+if (!csp || /<(?:script|style|link|img)\b/i.test(html.slice(0, csp.index))) fail("产物开头没有内容安全策略,挡不住运行时的对外请求");
+const loose = rules.flatMap(([, ...from]) => from).filter((s) => !["'none'", "'unsafe-inline'", "data:"].includes(s));
+if (loose.length || !rules.some((d) => d.join(" ") === "default-src 'none'")) fail(`内容安全策略放得太宽:${loose.join(" ") || "default-src 不是 'none'"}`);
+if (!html.includes("Copyright (c) Meta Platforms")) fail("产物里没有 React 的许可证原文");
 
 if (process.env.CHROME && !existsSync(process.env.CHROME)) fail(`环境变量 CHROME 指的文件不存在:${process.env.CHROME}`);
 const chrome = [process.env.CHROME, "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/usr/bin/google-chrome", "/usr/bin/google-chrome-stable", "/usr/bin/chromium", "/usr/bin/chromium-browser",

@@ -33,7 +33,7 @@ const pair = (
   init: { S, atm: sigma, rr25, bf25, rr10, bf10 }, delta, atm, bf, premiumAdjusted: isPA(delta), deltaConvNote,
 });
 
-/** 依据:USDCNY 取外汇交易中心系统默认(Forward Delta、ATMF);G10 取 Reiswich–Wystup(2010)与 AFMA 2015 惯例;
+/** 依据:USDCNY 取外汇交易中心系统默认(chinamoney.com.cn/chinese/mgwhcphjy:Delta 默认 Forward Delta,ATM 默认 ATMF);G10 取 Reiswich–Wystup(2010)与 AFMA 2015 惯例;
  *  USDCNH、USDHKD:Reiswich–Wystup 指出含新兴市场货币的货币对一律用远期 delta;PA 是由“离岸成交的权利金绝大多数付美元”推出来的,
  *  成交前应与对手方确认。 */
 export const PAIRS: PairConvention[] = [

@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { addDays, addMonths, isWeekend, parseIso, toIso } from "./dates";
 import { FWD_TENORS, inCoverage, interpPoints, isGood, isHoliday, nextGood, optionDates, pairCal, spotDate, tenorDate, type PointNode } from "./calendar";
 import { PAIRS } from "./conventions";
+import { HOLIDAYS, HOLIDAY_END, HOLIDAY_START } from "./holidays";
 
 const cal = (p: string) => pairCal(p.slice(0, 3), p.slice(3));
 const spot = (p: string, d: string) => toIso(spotDate(parseIso(d), cal(p)));
@@ -22,6 +23,29 @@ describe("即期日(手工数出来的例子)", () => {
     ["EURJPY", "2027-01-14", "2027-01-19", "交叉盘也不在美元假日交割"],
     ["USDCNH", "2027-02-04", "2027-02-10", "离岸按香港假日,只休 8 日和 9 日"],
   ])("%s %s → %s(%s)", (p, d, want) => expect(spot(p, d)).toBe(want));
+});
+
+it("即期日与 Clark(2011)1.4 节的两步算法逐日一致:45 个货币对,含交叉盘和 USDCAD", () => {
+  const off = Object.fromEntries(Object.entries(HOLIDAYS).map(([k, v]) => [k, new Set(v.split(" "))]));
+  // 往后走到下一个工作日,跳过列出的各币种的假日
+  const next = (iso: string, skip: string[]) => {
+    const d = new Date(`${iso}T00:00:00Z`);
+    do d.setUTCDate(d.getUTCDate() + 1); while ([0, 6].includes(d.getUTCDay()) || skip.some((c) => off[c].has(d.toISOString().slice(0, 10))));
+    return d.toISOString().slice(0, 10);
+  };
+  const bad: string[] = [], ccys = Object.keys(HOLIDAYS);
+  let n = 0;
+  for (const x of ccys) for (const y of ccys) {
+    if (x >= y) continue;
+    const [b, q] = y === "USD" && !["AUD", "EUR", "GBP"].includes(x) ? [y, x] : [x, y]; // USDCAD 是 T+1,要按市场的写法排
+    for (let d = HOLIDAY_START; d <= HOLIDAY_END; d = toIso(addDays(parseIso(d), 1))) {
+      const mid = b + q === "USDCAD" ? d : next(d, [b, q].filter((c) => c !== "USD")), want = next(mid, [b, q, "USD"]);
+      if (spot(b + q, d) !== want) bad.push(`${b}${q} ${d}: ${spot(b + q, d)} ≠ ${want}`);
+      n++;
+    }
+  }
+  expect(bad).toEqual([]);
+  expect(n).toBe(45 * 372);
 });
 
 describe("期限日与期权日", () => {

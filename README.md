@@ -66,7 +66,7 @@ Open `dist/index.html` directly or copy that file to another machine. The applic
 
 ## Validation and limitations
 
-The TypeScript pricing engine has Vitest checks for parity identities, limiting cases, delta/strike and CIP round trips, numerical Greeks and reference values. The suite has 329 tests, including 409 values printed in published papers and textbooks. The in-app engine check runs 24 of these checks in the browser. These tests help catch implementation errors; passing them does not prove every input, market convention or model assumption is correct.
+The TypeScript pricing engine has Vitest checks for parity identities, limiting cases, delta/strike and CIP round trips, numerical Greeks and reference values. The suite has 330 tests, including 409 values printed in published papers and textbooks. The in-app engine check runs 24 of these checks in the browser. These tests help catch implementation errors; passing them does not prove every input, market convention or model assumption is correct.
 
 The project is for education and independent checks, not investment advice or a substitute for a trading system. Model and convention limitations, including constant volatility, payout conventions and a holiday table that ends on December 31, 2027, are documented in [ARCHITECTURE.md](ARCHITECTURE.md) (Chinese).
 

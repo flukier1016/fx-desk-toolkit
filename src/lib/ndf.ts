@@ -4,10 +4,10 @@
 import { mmBasis, yearFrac, type DayBasis } from "./conventions";
 
 export interface NdfCcy { ccy: string; name: string; fixing: string; basis: DayBasis; prec: number; init: { S: number; F: number; usd: number }; }
-/** init 是示例,不是行情。定盘来源取自 ISDA/EMTA 各币种 NDF 模板 */
+/** init 是示例,不是行情。定盘来源取自 ISDA/EMTA 各币种 NDF 模板;韩元换算法见 ISDA 公告 isda.org/2026/12/11/krw-kftc18-krw02-methodology-change */
 export const NDF_CCYS: NdfCcy[] = ([
   { ccy: "CNY", name: "人民币", fixing: "CNY01(SAEC):人民币中间价,北京时间 9:15", prec: 4, init: { S: 7.2, F: 7.157, usd: 0.043 } },
-  { ccy: "KRW", name: "韩元", fixing: "KRW02(KFTC18):2027 年起改为首尔时间 16:00 前后 5 分钟均价", prec: 2, init: { S: 1400, F: 1394, usd: 0.043 } },
+  { ccy: "KRW", name: "韩元", fixing: "KRW02(KFTC18):2027-01-01 起取首尔时间 15:57:30 到 16:02:30 的时间加权均价,此前是 9:00 到 15:30 的成交量加权均价", prec: 2, init: { S: 1400, F: 1394, usd: 0.043 } },
   { ccy: "TWD", name: "新台币", fixing: "TWD03(TAIFX1):台北时间约 11:00", prec: 3, init: { S: 32, F: 31.78, usd: 0.043 } },
   { ccy: "INR", name: "印度卢比", fixing: "INR01(FBIL):孟买时间约 13:30", prec: 4, init: { S: 86, F: 86.4, usd: 0.043 } },
 ] as Omit<NdfCcy, "basis">[]).map((x) => ({ ...x, basis: mmBasis(x.ccy) }));

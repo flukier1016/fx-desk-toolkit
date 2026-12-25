@@ -79,9 +79,10 @@ export function valueBook(book: Position[], m: BookMarket, today: number, vol: "
 
 export const totalRisk = (rows: Valued[]): Risk => rows.reduce((a, r) => (r.risk ? addRisk(a, r.risk) : a), ZERO);
 
-/** 到期分桶的上界(天):留出周末和假日顺延的余量,遇上日本黄金周 1M 有 36 天,1Y 最长 376 天,都要落在自己那一桶 */
+/** 到期分桶的上界(天):留出周末和假日顺延的余量。人民币国庆前成交的 1M 有 41 天、3M 有 102 天,1Y 最长 376 天,都要落在自己那一桶。
+ *  只有春节、国庆前成交的人民币 1W(14 到 16 天)会归进 1M:那几天它和 2W 同一天到期,按天数分不开 */
 export const BUCKETS: { label: string; max: number }[] = [
-  { label: "1W 以内", max: 12 }, { label: "1M", max: 40 }, { label: "3M", max: 100 },
+  { label: "1W 以内", max: 12 }, { label: "1M", max: 45 }, { label: "3M", max: 105 },
   { label: "6M", max: 195 }, { label: "1Y", max: 380 }, { label: "1Y 以上", max: Infinity },
 ];
 export function bucketRisk(rows: Valued[]): { label: string; n: number; risk: Risk }[] {

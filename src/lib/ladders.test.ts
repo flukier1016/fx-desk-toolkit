@@ -79,13 +79,23 @@ describe("即期阶梯", () => {
   });
   it("别的货币对、已到期、到期日读不懂的不算;今天到期的只剩内在价值;没填到期日的跟随 T", () => {
     const got = lines([pos(30, { pair: "USDJPY" }), pos(-1), pos(5, { expiry: "2026-02-30" }), pos(0, { K: 7 }), pos(null)], m, today, (p) => p.sigma);
-    expect(got.map((l) => l.days)).toEqual([0, 91]);
+    expect(got.map((l) => l.days)).toEqual([0, m.T * 365]);
     const [r] = spotLadder([got[0]], m, [0]); near(r.pv, 0.2e6, 1e-6); near(r.delta, 1e6, 1e-6); expect([r.gamma, r.vega].map(Math.abs)).toEqual([0, 0]);
   });
   it("周末权重填 0、又在周六到期:σ 为 0,按折现后的内在价值算进去(手算),不漏掉", () => {
     const c = buildVolCurve(today, nodes, 0)!, one = lines([pos(1, { K: 7.1 })], m, today, (_, d) => c.vol(d)), [r] = spotLadder(one, m, [0]);
     expect(one[0].sigma).toBe(0); near(r.pv, 99521.410205, 1e-5); near(r.delta, 999882.198720, 1e-5);
     expect(pillarLadder(one, m, today, nodes, c).map((x) => [x.vega, x.weighted])).toEqual(nodes.concat(nodes[0]).map(() => [0, 0]));
+  });
+  it("没填到期日的头寸:T 折出来不是整天,现值和希腊字母也与头寸簿相同", () => {
+    for (const T of [0.01, 0.02, 1 / 12, 0.25]) {
+      const mk = { ...m, T }, [r] = spotLadder(lines([pos(null)], mk, today, (p) => p.sigma), mk, [0]), t = totalRisk(valueBook([pos(null)], mk, today));
+      for (const k of ["pv", "delta", "gamma", "vega", "theta"] as const) near(r[k], t[k], 1e-6 * Math.abs(t[k]), `T ${T} ${k}`);
+    }
+  });
+  it("今天到期的头寸:曲线在今天没有 σ,笔数照记,各期限点都是有限的数", () => {
+    const c = buildVolCurve(today, nodes)!, ls = lines([pos(0, { K: 7 })], m, today, (_, d) => c.vol(d)), rows = pillarLadder(ls, m, today, nodes, c);
+    expect(ls).toHaveLength(1); expect(rows.map((r) => r.n)).toEqual([1, 0, 0, 0, 0, 0]); expect(rows.every((r) => [r.vega, r.weighted, r.gamma, r.theta].every(Number.isFinite))).toBe(true);
   });
   it("买一笔卖一笔同样的合约,处处为零", () => {
     for (const r of spotLadder(lines([pos(60), pos(60, { side: "sell" })], m, today, (p) => p.sigma), m, [-0.02, 0, 0.02])) expect([r.pnl, r.delta, r.gamma, r.vega, r.theta].map(Math.abs)).toEqual([0, 0, 0, 0, 0]);

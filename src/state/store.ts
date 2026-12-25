@@ -1,14 +1,13 @@
 /** localStorage 读写:禁用、写满、内容损坏时都退回默认值,不让页面打不开。
- *  存档读不懂时,原文先抄到“键名.bak”,免得随后的自动保存把它盖掉;需要告诉使用者就传 onBad */
-export function load<T>(key: string, parse: (raw: unknown) => T | null, fallback: T, onBad?: () => void): T {
+ *  存档读不懂时,原文先抄到“键名.bak”,免得随后的自动保存把它盖掉;需要告诉使用者就传 onBad。
+ *  parse 返回 null 表示整份读不懂;只丢掉其中一部分时调用 partial(),同样留底、同样通知 */
+export function load<T>(key: string, parse: (raw: unknown, partial: () => void) => T | null, fallback: T, onBad?: () => void): T {
   const raw = loadText(key);
   if (raw === null) return fallback;
-  let got: T | null = null;
-  try { got = parse(JSON.parse(raw)); } catch { /* 当作读不懂 */ }
-  if (got !== null) return got;
-  saveText(`${key}.bak`, raw);
-  onBad?.();
-  return fallback;
+  let got: T | null = null, lost = false;
+  try { got = parse(JSON.parse(raw), () => { lost = true; }); } catch { /* 当作读不懂 */ }
+  if (got === null || lost) { saveText(`${key}.bak`, raw); onBad?.(); }
+  return got ?? fallback;
 }
 export function save(key: string, value: unknown): void {
   try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* 满或被禁用 */ }

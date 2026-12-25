@@ -81,7 +81,7 @@ describe("结构、策略、头寸、障碍", () => {
     const p: Position = { id: "a", ts: 0, pair: "USDCNY", side: "buy", cp: "call", K: 7.2, sigma: 0.06, notional: 1e6, expiry: "2027-01-01", note: "" }, now = parseIso("2026-12-25");
     expect(bucketRisk(valueBook([p], { ...m, pair: "USDCNY" }, now)).map((b) => b.n)).toEqual([1, 0, 0, 0, 0, 0]);
     const at = (iso: string) => bucketRisk(valueBook([{ ...p, expiry: iso }], { ...m, pair: "USDCNY" }, now)).find((b) => b.n)!.label;
-    expect([at("2027-01-06"), at("2027-01-07"), at("2027-02-03"), at("2027-02-04")]).toEqual(["1W 以内", "1M", "1M", "3M"]); // 12、13、40、41 天:上界含在本桶
+    expect([at("2027-01-06"), at("2027-01-07"), at("2027-02-08"), at("2027-02-09")]).toEqual(["1W 以内", "1M", "1M", "3M"]); // 12、13、45、46 天:上界含在本桶
     const { notional: _, ...bad } = p; expect(parseBook([bad, p], { pair: "USDCNY", S: 7.2 }, 0)).toHaveLength(1);
   });
   const c = { S: 100, K: 100, rd: 0.03, rf: 0.01, sigma: 0.2, T: 1 };
@@ -100,9 +100,10 @@ describe("第二轮数值对拍查出的约定边界", () => {
   });
   it("标准期限落在自己的到期桶里", () => {
     const bucket = (d: number) => BUCKETS.find((b) => d <= b.max)!.label;
-    for (const p of ["EURUSD", "USDJPY", "USDCNH"]) for (const t of workdays("2026-12-28", "2027-06-30")) for (const l of ["1M", "3M", "6M", "1Y"]) expect(bucket(days(p, t, l)), `${p} ${toIso(t)} ${l}`).toBe(l);
+    for (const p of ["EURUSD", "USDJPY", "USDCNH", "USDCNY"]) for (const l of ["1M", "3M", "6M", "1Y"]) for (const t of workdays("2026-12-28", l === "1Y" ? "2026-12-31" : l === "6M" ? "2027-06-30" : l === "3M" ? "2027-09-30" : "2027-11-30")) expect(bucket(days(p, t, l)), `${p} ${toIso(t)} ${l}`).toBe(l);
+    expect(days("USDCNY", parseIso("2027-09-30"), "1M")).toBe(41); // 国庆前成交的最长
   });
-  it("2028 年元旦逢周六:澳元、加元周一补假", () => expect([spot("AUDUSD", "2027-12-30"), spot("USDCAD", "2027-12-31")]).toEqual(["2028-01-04", "2028-01-04"]));
+  it("2028 年元旦逢周六:英镑、澳元、加元周一补假", () => expect([spot("GBPUSD", "2027-12-30"), spot("AUDUSD", "2027-12-30"), spot("USDCAD", "2027-12-31")]).toEqual(["2028-01-04", "2028-01-04", "2028-01-04"]));
   it("没收录的货币对原样保留、不估值;只有旧记录没写货币对时才猜", () => {
     const raw = { id: "a", side: "buy", cp: "call", K: 0.88, sigma: 0.08, notional: 1e6, expiry: "2027-06-30" }, eur = { pair: "EURUSD", S: 1.08, rd: 0.043, rf: 0.021, sigma: 0.075, T: 0.25 };
     const [chf, old] = parseBook([{ ...raw, pair: "USDCHF" }, raw], eur, 0);

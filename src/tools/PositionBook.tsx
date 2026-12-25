@@ -38,7 +38,7 @@ export default function PositionBook() {
   const [notional, setNotional] = useState(mkt.notional);
   const [expiry, setExpiry] = useState(() => toIso(addDays(now, Math.round((mkt.T || 0.25) * 365))));
   const [note, setNote] = useState("");
-  const [msg, setMsg] = useState(boot.bad ? `本机的头寸存档已损坏,原文另存在浏览器存储的 ${BOOK_KEY}.bak` : "");
+  const [msg, setMsg] = useState(boot.bad ? `本机的头寸存档有读不懂的内容,没有载入;原文另存在浏览器存储的 ${BOOK_KEY}.bak` : "");
   const fileRef = useRef<HTMLInputElement>(null);
 
   const formErrs: string[] = [];
@@ -51,11 +51,11 @@ export default function PositionBook() {
   };
   const onFile = async (f: File | undefined) => {
     if (!f) return;
-    let got: Position[] = [];
-    try { const d: unknown = JSON.parse(await f.text()); got = parseBook(isRecord(d) ? d.positions : d, mkt, Date.now()); } catch { /* 按 0 笔处理 */ }
+    let got: Position[] = [], total = 0;
+    try { const d: unknown = JSON.parse(await f.text()), list = isRecord(d) ? d.positions : d; got = parseBook(list, mkt, Date.now()); total = Array.isArray(list) ? list.length : 0; } catch { /* 按 0 笔处理 */ }
     const have = new Set(book.map((p) => p.id)), fresh = got.filter((p) => !have.has(p.id));
     setBook((b) => [...b, ...fresh]);
-    setMsg(got.length === 0 ? "没有读到头寸" : `导入 ${fresh.length} 笔${got.length > fresh.length ? `,跳过已有的 ${got.length - fresh.length} 笔` : ""}`);
+    setMsg(got.length === 0 ? "没有读到头寸" : `导入 ${fresh.length} 笔${got.length > fresh.length ? `,跳过已有的 ${got.length - fresh.length} 笔` : ""}${total > got.length ? `,有 ${total - got.length} 笔读不懂,没有导入` : ""}`);
   };
 
   const errs = marketErrors(mkt), ok = errs.length === 0;

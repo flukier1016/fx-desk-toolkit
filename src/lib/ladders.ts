@@ -8,15 +8,15 @@ import type { BookMarket, Position } from "./book";
 import { addDays, diffDays, parseIso } from "./dates";
 import type { VolCurve, VolNode } from "./volterm";
 
-export interface Line { p: Position; days: number; sigma: number; n: number; } // n:带方向的外币名义
+export interface Line { p: Position; days: number; day: number; sigma: number; n: number; } // day:到期日;n:带方向的外币名义
 
 /** 能估值的头寸:同一货币对、未到期、数字读得懂。没填到期日的跟随全局期限 T */
 export function lines(book: Position[], m: BookMarket, today: number, volOf: (p: Position, day: number) => number): Line[] {
   return book.flatMap((p) => {
-    const days = p.expiry ? diffDays(today, parseIso(p.expiry)) : Math.round(m.T * 365);
+    const days = p.expiry ? diffDays(today, parseIso(p.expiry)) : m.T * 365, day = addDays(today, Math.round(days)); // 跟随 T 的不是整天:估值照用,和头寸簿一致;查曲线才取整
     if (p.pair !== m.pair || !(days >= 0) || !(p.K > 0) || !Number.isFinite(p.notional)) return [];
-    const sigma = days === 0 ? p.sigma : volOf(p, addDays(today, days)); // 周末权重取 0、又在周末到期时 σ 为 0:按折现后的内在价值算,不能漏掉
-    return sigma >= 0 ? [{ p, days, sigma, n: (p.side === "buy" ? 1 : -1) * p.notional }] : [];
+    const sigma = day === today ? p.sigma : volOf(p, day); // 周末权重取 0、又在周末到期时 σ 为 0:按折现后的内在价值算,不能漏掉
+    return sigma >= 0 ? [{ p, days, day, sigma, n: (p.side === "buy" ? 1 : -1) * p.notional }] : [];
   });
 }
 
@@ -47,9 +47,9 @@ export function pillarLadder(ls: Line[], m: BookMarket, today: number, nodes: Vo
   const ns = [...nodes].sort((a, b) => a.day - b.day);
   const rows = [...ns.map((x) => x.label), `${ns[ns.length - 1].label} 以后`].map((label): PillarRow => ({ label, vega: 0, weighted: 0, n: 0, gamma: 0, theta: 0 }));
   for (const l of ls) {
-    const day = addDays(today, l.days), g = sum([l], m, m.S), at = ns.findIndex((x) => x.day >= day), row = rows[at < 0 ? ns.length : at];
+    const g = sum([l], m, m.S), at = ns.findIndex((x) => x.day >= l.day), row = rows[at < 0 ? ns.length : at];
     row.n++; row.gamma += g.gamma; row.theta += g.theta;
-    if (l.days > 0) curve.sens(day).forEach((w, i) => { rows[i].vega += g.vega * w; rows[i].weighted += g.vega * w * Math.sqrt(refDays / l.days); });
+    if (l.day > today) curve.sens(l.day).forEach((w, i) => { rows[i].vega += g.vega * w; rows[i].weighted += g.vega * w * Math.sqrt(refDays / l.days); });
   }
   return rows;
 }

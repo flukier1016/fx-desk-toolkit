@@ -20,7 +20,7 @@ FX Desk Toolkit collects 19 pricing, market, risk and study tools in a self-cont
 | Category | Tool | Purpose |
 | --- | --- | --- |
 | Pricing | Garman–Kohlhagen pricer | Vanilla option value, Greeks including vanna and volga, and implied volatility. |
-| Pricing | Delta / strike | Convert between strike and four FX delta conventions; includes ATMF and delta-neutral shortcuts. |
+| Pricing | Delta / strike | Convert between strike and four FX delta conventions; lists the ATM-forward and both delta-neutral strikes. |
 | Pricing | Digital and touch | Cash and asset digitals, one-touch, no-touch and double no-touch. Prices include the smile (skew for digitals, vanna-volga for touches), with the ATM-volatility value alongside. |
 | Pricing | Barrier options | Eight knock-in and knock-out types with a vanna-volga smile correction and the three-option hedge behind it; numerical Greeks, BGK adjustment and in/out parity check. |
 | Pricing | Strategies | Five multi-leg presets, aggregate Greeks and expiry PnL, with SABR smile volatility by leg. |
@@ -39,13 +39,13 @@ FX Desk Toolkit collects 19 pricing, market, risk and study tools in a self-cont
 | Daily | Practice cards | 34 study cards for desk concepts. |
 | Daily | Daily summary | A copyable summary with a market-parameter snapshot. |
 
-Shared spot, rates, volatility, maturity, notional and currency-pair settings are persisted in browser `localStorage` and can be exported or imported as JSON. Selecting a currency pair applies its pip, delta, ATM and butterfly conventions. Starting values are samples, not market data.
+Shared spot, rates, volatility, maturity, notional and currency-pair settings are persisted in browser `localStorage` and can be exported to or imported from a JSON file. Selecting a currency pair applies its pip, delta, ATM and butterfly conventions. Starting values are samples, not market data.
 
 <table><tr><td width="50%"><img src="docs/images/smile.jpg" alt="Volatility smile"></td><td width="50%"><img src="docs/images/pnl.jpg" alt="PnL attribution"></td></tr><tr><td><img src="docs/images/structures.jpg" alt="Client structures"></td><td><img src="docs/images/dates.jpg" alt="Value dates and broken-date swap points"></td></tr></table>
 
 ## Getting started
 
-Install Node.js and npm, then:
+Install Node.js (20.19+, 22.12+ or 24+) and npm, then:
 
 ```bash
 git clone https://github.com/flukier1016/fx-desk-toolkit.git
@@ -62,11 +62,11 @@ npm run build
 npm run check:offline   # opens the file in headless Chrome with no network
 ```
 
-Open `dist/index.html` directly or copy that file to another machine. The application performs calculations locally; saved settings, positions and drafts remain in the browser's local storage. Clearing browser storage can remove them, so export a JSON backup when needed.
+Open `dist/index.html` directly or copy that file to another machine. The application performs calculations locally, and a content security policy in the file makes the browser refuse any outgoing request; saved settings, positions and drafts remain in the browser's local storage. Clearing browser storage can remove them, so export a JSON backup when needed.
 
 ## Validation and limitations
 
-The TypeScript pricing engine has Vitest checks for parity identities, limiting cases, delta/strike and CIP round trips, numerical Greeks and reference values. The suite has 389 tests, including 471 values printed in published papers, textbooks and the QuantLib test suite. The in-app engine check runs 26 of these checks in the browser. These tests help catch implementation errors; passing them does not prove every input, market convention or model assumption is correct.
+The TypeScript pricing engine has Vitest checks for parity identities, limiting cases, delta/strike and CIP round trips, numerical Greeks and reference values. The suite has 414 tests; between them they reproduce 471 values printed in published papers, textbooks and the QuantLib test suite. The in-app engine check runs 26 of these checks in the browser. These tests help catch implementation errors; passing them does not prove every input, market convention or model assumption is correct.
 
 The project is for education and independent checks, not investment advice or a substitute for a trading system. Model and convention limitations, including the approximate smile correction for barriers and touches, payout conventions and a holiday table that ends on December 31, 2027, are documented in [ARCHITECTURE.md](ARCHITECTURE.md) (Chinese).
 

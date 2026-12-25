@@ -95,7 +95,7 @@ export default function GKPricer() {
         <div className="mt-2 flex justify-end">
           <FlashBtn action={() => setMkt({ sigma: +iv.toFixed(8) })} disabled={!(iv > 0)} done="✓ 已写回">写回全局 σ</FlashBtn>
         </div>
-        <Note>只用 S、利率、期限和左侧的 K,与全局 σ 无关;两者之差就是微笑。</Note>
+        <Note>只用 S、利率、期限和行权价 K,与全局 σ 无关;两者之差就是微笑。</Note>
       </Card>
 
       <Card title="随即期变化" className="md:col-span-2" actions={<Seg label="曲线指标" value={metric} onChange={setMetric} options={METRICS} />}>

@@ -14,7 +14,7 @@
 ![React 19](https://img.shields.io/badge/React-19-1E2761?style=flat-square)
 ![TypeScript](https://img.shields.io/badge/TypeScript-6-1E2761?style=flat-square)
 ![Tailwind 4](https://img.shields.io/badge/Tailwind-4-1E2761?style=flat-square)
-![tests](https://img.shields.io/badge/tests-420%20passed-0F766E?style=flat-square)
+![tests](https://img.shields.io/badge/tests-422%20passed-0F766E?style=flat-square)
 ![offline](https://img.shields.io/badge/%E6%95%B0%E6%8D%AE-%E4%B8%8D%E5%87%BA%E6%B5%8F%E8%A7%88%E5%99%A8-B7791F?style=flat-square)
 ![license](https://img.shields.io/badge/license-MIT-0F766E?style=flat-square)
 
@@ -58,7 +58,7 @@
 | 定价 | **GK 定价器** | GK 期权价 + 全套希腊字母(含 vanna/volga)+ **隐含σ反推** |
 | 定价 | **Delta⇄行权价** | 四种 delta 约定互算 K;并列 ATMF / DNS(pips) / DNS(pa) 三种 ATM 行权价 |
 | 定价 | **数字·触碰** ★ | 现金/资产数字、one-touch/no-touch、双边不触碰；价格计入微笑，并列出只用 ATM 波动率的理论价 |
-| 定价 | **障碍期权** | 8 种敲入敲出：vanna-volga 计入微笑并列出三只对冲香草 + BGK 修正 + in–out 平价自检 |
+| 定价 | **障碍期权** | 8 种敲入敲出：vanna-volga 计入微笑并列出三只对冲香草 + 离散监控逐次积分（观察很密才用 BGK）+ in–out 平价自检 |
 | 定价 | **组合策略** ★ | 多腿构建(5 预设),净希腊字母 + 损益图 + **各腿取微笑σ(SABR)** |
 | 定价 | **客户结构** | 区间远期、参与远期、海鸥、敲出远期：反解零成本的另一头，画出到期实际汇率 |
 | 市场 | **微笑曲线** | ATM·RR·BF(市场宽跨或两翼均值)重建 σ(Δ) + **SABR 三点校准**(α/ρ/ν + 行权价空间曲线) |
@@ -79,8 +79,8 @@
 
 ## 正确性：不变量方法论
 
-- 引擎（L0 到 L2 层纯 TypeScript，零依赖、不碰 DOM）配 vitest 用例，目前共 420 个，核对了 471 个公开文献里的印刷值：恒等式（平价关系、Δ_pa ≡ Δ_spot − V/S、敲入加敲出等于香草、数字期权 C + P = e^(−rd·T)、一触即付与不触碰互补、策略等于各腿之和）、
-  极限（障碍远去趋于香草、BGK 修正收敛）、往返（delta 与行权价互算、CIP 反解）、交叉对拍（数值希腊字母、BS 经典值 10.4506）。
+- 引擎（L0 到 L2 层纯 TypeScript，零依赖、不碰 DOM）配 vitest 用例，目前共 422 个，核对了 471 个公开文献里的印刷值：恒等式（平价关系、Δ_pa ≡ Δ_spot − V/S、敲入加敲出等于香草、数字期权 C + P = e^(−rd·T)、一触即付与不触碰互补、策略等于各腿之和）、
+  极限（障碍远去趋于香草、离散监控观察加密后趋于连续）、往返（delta 与行权价互算、CIP 反解）、交叉对拍（数值希腊字母、BS 经典值 10.4506）。
 - 右上角 **“✓ 引擎自检”**：同源的 26 项检查在你的浏览器里实时跑，全绿才说明这份文件算得对。
 - 方法论详见 [ARCHITECTURE.md §2](ARCHITECTURE.md)。
 
@@ -89,7 +89,7 @@
 ```bash
 npm ci           # 需要 Node 20.19、22.12 或 24 以上
 npm run dev      # 开发（Alt + ←/→ 切换工具；右上角切换深浅主题）
-npm test         # 420 个用例（不变量、公开文献印刷值、固定数值）
+npm test         # 422 个用例（不变量、公开文献印刷值、固定数值）
 npm run build    # → dist/index.html，单文件自包含
 ```
 

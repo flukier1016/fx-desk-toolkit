@@ -22,7 +22,7 @@ FX Desk Toolkit collects 19 pricing, market, risk and study tools in a self-cont
 | Pricing | Garman–Kohlhagen pricer | Vanilla option value, Greeks including vanna and volga, and implied volatility. |
 | Pricing | Delta / strike | Convert between strike and four FX delta conventions; lists the ATM-forward and both delta-neutral strikes. |
 | Pricing | Digital and touch | Cash and asset digitals, one-touch, no-touch and double no-touch. Prices include the smile (skew for digitals, vanna-volga for touches), with the ATM-volatility value alongside. |
-| Pricing | Barrier options | Eight knock-in and knock-out types with a vanna-volga smile correction and the three-option hedge behind it; numerical Greeks, BGK adjustment and in/out parity check. |
+| Pricing | Barrier options | Eight knock-in and knock-out types with a vanna-volga smile correction and the three-option hedge behind it; numerical Greeks, discrete monitoring by look-by-look integration (BGK only when looks are very dense) and in/out parity check. |
 | Pricing | Strategies | Five multi-leg presets, aggregate Greeks and expiry PnL, with SABR smile volatility by leg. |
 | Pricing | Client structures | Zero-cost range forward, participating forward, seagull and knock-out forward; solves the free strike or participation and shows the effective rate at expiry. |
 | Market | Volatility smile | Reconstruct a smile from ATM, risk reversal and butterfly quotes (market or smile strangle); calibrate SABR to three points. |
@@ -66,7 +66,7 @@ Open `dist/index.html` directly or copy that file to another machine. The applic
 
 ## Validation and limitations
 
-The TypeScript pricing engine has Vitest checks for parity identities, limiting cases, delta/strike and CIP round trips, numerical Greeks and reference values. The suite has 420 tests; between them they reproduce 471 values printed in published papers, textbooks and the QuantLib test suite. The in-app engine check runs 26 of these checks in the browser. These tests help catch implementation errors; passing them does not prove every input, market convention or model assumption is correct.
+The TypeScript pricing engine has Vitest checks for parity identities, limiting cases, delta/strike and CIP round trips, numerical Greeks and reference values. The suite has 422 tests; between them they reproduce 471 values printed in published papers, textbooks and the QuantLib test suite. The in-app engine check runs 26 of these checks in the browser. These tests help catch implementation errors; passing them does not prove every input, market convention or model assumption is correct.
 
 The project is for education and independent checks, not investment advice or a substitute for a trading system. Model and convention limitations, including the approximate smile correction for barriers and touches, payout conventions and a holiday table that ends on December 31, 2027, are documented in [ARCHITECTURE.md](ARCHITECTURE.md) (Chinese).
 

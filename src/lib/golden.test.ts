@@ -133,10 +133,11 @@ describe("约定、掉期点、归因、时点", () => {
 
 describe("障碍的数值希腊字母", () => {
   const c = { S: 7.2, K: 7.2, B: 7.05, rd: 0.019, rf: 0.043, sigma: 0.055, T: 0.25 };
-  it("离散观察:价格、delta 都按平移后的障碍算", () => {
-    const B = bgkAdjustedBarrier(c.B, c.S, c.sigma, c.T, 12), g = barrierGreeks("call", "down", "out", c, 12), at = (S: number) => barrierPrice("call", "down", "out", { ...c, S, B });
-    near(g.price, barrierPrice("call", "down", "out", c, 12), 1e-15); near(g.delta, (at(7.2001) - at(7.1999)) / 0.0002, 1e-6);
+  it("离散观察:价格、delta 都按离散监控自己的价格差分,不再等于平移后的连续价", () => {
+    const g = barrierGreeks("call", "down", "out", c, 12), at = (S: number) => barrierPrice("call", "down", "out", { ...c, S }, 12);
+    near(g.price, at(c.S), 1e-15); near(g.delta, (at(7.2001) - at(7.1999)) / 0.0002, 1e-6);
     expect(g.price).toBeGreaterThan(barrierGreeks("call", "down", "out", c).price + 1e-4);
+    expect(Math.abs(g.price - barrierPrice("call", "down", "out", { ...c, B: bgkAdjustedBarrier(c.B, c.S, c.sigma, c.T, 12, "down") }))).toBeGreaterThan(1e-6);
   });
   it("即期正好在障碍上:敲出全为零,敲入等于香草", () => {
     const on = { ...c, S: 7.05 }, out = barrierGreeks("call", "down", "out", on), inn = barrierGreeks("call", "down", "in", on), v = gk("call", on);

@@ -83,14 +83,14 @@ export function vannaVolga({ S, rd, rf, sigma, T, smile }: VvMkt) {
   /** 离散监控(看 obs 次)的零件,和连续监控的一样都是即期、波动率的函数 */
   const seen = (cp: CP, ud: UpDown, K: number, B: number, obs: number) => (s: number, sig: number) => watched(cp, ud, { S: s, K, B, rd, rf, sigma: sig, T }, obs);
   /** 即期离障碍的距离;离散监控时按外移后的障碍算 */
-  const away = (B: number, obs?: number) => Math.abs((obs ? bgkAdjustedBarrier(B, S, sigma, T, obs) : B) - S);
+  const away = (B: number, obs?: number, ud?: UpDown) => Math.abs((obs ? bgkAdjustedBarrier(B, S, sigma, T, obs, ud) : B) - S);
 
   /** 单边不触碰,到期付 1 单位。给 obs 就是离散监控,付本币 */
   const noTouchVv = (H: number, ccy: PayCcy = "dom", obs?: number): VvPrice => {
     const [cp, ud]: [CP, UpDown] = H < S ? ["call", "down"] : ["put", "up"]; // 到期落在触碰价的安全一侧
-    if (H === S) return dead;
+    if (H === S && !obs) return dead;
     const w = obs && seen(cp, ud, H, H, obs), stay: Flat = w ? (s, sig) => w(s, sig).stay : (s, sig) => noTouch(s, H, rd, rf, sig, T, ccy);
-    return settle(correct(stay, (b) => b.dig(cp, H, ccy), w ? w(S, sigma).before : noTouch(S, H, rd, rf, sigma, T) / df, away(H, obs), keep(H > S)), 0.01 * unit(ccy));
+    return settle(correct(stay, (b) => b.dig(cp, H, ccy), w ? w(S, sigma).before : noTouch(S, H, rd, rf, sigma, T) / df, away(H, obs, ud), keep(H > S)), 0.01 * unit(ccy));
   };
   /** 单边触碰。触碰即付的按理论价的比例放大:两种付法只差一段利息 */
   const oneTouchVv = (H: number, timing: PayTiming = "expiry", ccy: PayCcy = "dom", obs?: number): VvPrice => {
@@ -112,11 +112,11 @@ export function vannaVolga({ S, rd, rf, sigma, T, smile }: VvMkt) {
   /** 障碍期权。敲入 = 微笑上的香草 − 敲出;返还金就是一张触碰或不触碰,单独修正 */
   const barrierVv = (cp: CP, ud: UpDown, io: InOut, { K, B, rebate = 0 }: Terms, obs?: number): VvPrice => {
     const flat = barrierPrice(cp, ud, io, { S, K, B, rd, rf, sigma, T, rebate }, obs);
-    if (ud === "down" ? S <= B : S >= B) return { flat, price: io === "in" ? smileBook.van(cp, K) : rebate, weight: 0, capped: false }; // 已经触碰
+    if (!obs && (ud === "down" ? S <= B : S >= B)) return { flat, price: io === "in" ? smileBook.van(cp, K) : rebate, weight: 0, capped: false }; // 连续监控已经触碰;离散监控还没到观察日,照常算
     const weight = obs ? seen(cp, ud, K, B, obs)(S, sigma).before : noTouch(S, B, rd, rf, sigma, T) / df;
     const bare = (x: CP) => {
       const w = obs && seen(x, ud, K, B, obs), out: Flat = w ? (s, sig) => w(s, sig).out : (s, sig) => barrierPrice(x, ud, "out", { S: s, K, B, rd, rf, sigma: sig, T });
-      return correct(out, (b) => payoffAtExpiry(b, x, ud, K, B), weight, away(B, obs), keep(ud === "up"));
+      return correct(out, (b) => payoffAtExpiry(b, x, ud, K, B), weight, away(B, obs, ud), keep(ud === "up"));
     };
     // 敲出看涨 − 敲出看跌 = 不触碰(付外币) − K·不触碰(付本币)。有一边越过边界时,两边挪同样多,这个关系才不会断
     const x = bare(cp), y = bare(cp === "call" ? "put" : "call");
@@ -127,7 +127,7 @@ export function vannaVolga({ S, rd, rf, sigma, T, smile }: VvMkt) {
   };
   /** 配平障碍期权 vega、vanna、volga 的三只香草,数量以合约的 1 单位名义计 */
   const barrierHedge = (cp: CP, ud: UpDown, io: InOut, { K, B, rebate }: Terms, obs?: number): VvHedge[] => {
-    const q = match((s, sig) => (obs ? discretePrice : barrierPrice)(cp, ud, io, { S: s, K, B, rd, rf, sigma: sig, T, rebate }, obs!), away(B, obs));
+    const q = match((s, sig) => (obs ? discretePrice : barrierPrice)(cp, ud, io, { S: s, K, B, rd, rf, sigma: sig, T, rebate }, obs!), away(B, obs, ud));
     return legs.map((l, i) => ({ label: l.label, cp: l.cp, K: l.K, sigma: l.sigma, qty: q[i] }));
   };
 

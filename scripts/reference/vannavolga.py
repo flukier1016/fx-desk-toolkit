@@ -2,25 +2,24 @@
 """vanna-volga 的参考值,写进 src/lib/vannavolga.fixture.json。两部分,都不看 src/lib 的代码:
 
   exact   同一套拼法用 mpmath 40 位精度重算:希腊字母对即期和波动率直接求导,三元方程组用矩阵解,
-          敲出价由反射原理对终值区间积分,双边不触碰用特征函数展开;离散监控的那一阶修正也按终值区间另写。
+          敲出价由反射原理对终值区间积分,双边不触碰用特征函数展开;离散监控走 generate.py 的逐次积分,对冲数量用固定步长差分。
   models  两个完整模型的价格,量 vanna-volga 离“真实”有多远。Heston 用 QuantLib 的二维有限差分,
           局部波动率由同一个 Heston 按 Dupire 公式推出、再解一维有限差分。两个模型的香草价相同,
           障碍价却不同:一个把微笑全归给随机波动率,一个全归给即期水平,市场价通常落在两者之间。
 
 用法:pip install mpmath numpy scipy QuantLib && python3 scripts/reference/vannavolga.py [exact|models]
-exact 几秒;models 约 5 分钟(12 个市场,两路并行)。
+exact 里离散监控改走 generate.py 的逐次积分;models 约 5 分钟(12 个市场,两路并行)。
 """
 import json
 import sys
 from pathlib import Path
 
 import numpy as np
-from mpmath import diff, exp, findroot, inf, log, lu_solve, matrix, mpf, pi, sin, sqrt, zeta
+from mpmath import diff, exp, findroot, inf, log, lu_solve, matrix, mpf, pi, sin, sqrt
 
-from generate import N, hagan, vanilla
+from generate import N, discrete, hagan, vanilla
 
 OUT = Path(__file__).resolve().parents[2] / "src" / "lib" / "vannavolga.fixture.json"
-BGK = -zeta(mpf(1) / 2) / sqrt(2 * pi)  # 离散监控的障碍平移常数
 short = lambda x, n=6: float(f"%.{n}g" % float(x))  # noqa: E731
 
 
@@ -71,31 +70,29 @@ class Exact:
     def no_touch(self, ud, B, ccy, S, s):
         return self.region(0, 1, None, None, ud, B, S, s) if ccy == "dom" else self.region(1, 0, None, None, ud, B, S, s)
 
-    # 离散监控:每隔 Δt 看一次,最后一次在到期日。障碍外移到 H,“每次都没越界”按到 T + Δt/4 没碰过 H 计
-    def moved(self, ud, B, obs, s):
-        return B * exp((1 if ud == "up" else -1) * BGK * s * sqrt(self.T / obs))
-
-    def clear(self, ud, B, obs, S, s, quarters):
-        """到 T + Δt·quarters/4 没碰过 H 的概率"""
-        T = self.T * (1 + mpf(quarters) / (4 * obs))
-        return self.region(0, 1, None, None, ud, self.moved(ud, B, obs, s), S, s, T) * exp(self.rd * T)
-
     def stay(self, ud, B, obs, S, s):
-        """每次都没越界、到期付 1"""
+        """每次都没越界、到期付 1。离散监控按逐次积分,不再用 BGK 近似"""
         safe = (B, None) if ud == "down" else (None, B)
-        return self.region(0, 1, *safe, ud, None, S, s) if obs == 1 else self.df["dom"] * self.clear(ud, B, obs, S, s, 1)
+        if obs == 1:
+            return self.region(0, 1, *safe, ud, None, S, s)
+        return mpf(discrete("call" if ud == "down" else "put", ud, float(S), float(B), float(B), float(self.rd), float(self.rf), float(s), float(self.T), int(obs))[1])
 
     def watched(self, cp, ud, K, B, obs, S, s):
-        """敲出价。安全一侧照常赔付;B 到 H 之间停在障碍处的赔付 g;g 这一块再扣掉“过了 T、不到 T + Δt/4 才碰到”的"""
-        w, H = 1 if cp == "call" else -1, None if obs == 1 else self.moved(ud, B, obs, s)
-        lo, hi = (K, None) if cp == "call" else (None, K)
-        lo, hi = (max(lo or B, B), hi) if ud == "down" else (lo, min(hi or B, B))
-        safe = self.region(w, -w * K, lo, hi, ud, H, S, s) if not (lo and hi and lo >= hi) else mpf(0)
-        g = max(w * (B - K), 0)
-        if obs == 1 or g == 0:  # 障碍处没有赔付时,B 到 H 之间也要按香草的赔付算
-            return safe if obs == 1 else self.knock_out(cp, ud, K, H, S, s) if safe else mpf(0)
-        band = self.region(0, 1, *((H, B) if ud == "down" else (B, H)), ud, H, S, s)
-        return safe + g * (band - self.df["dom"] * (self.clear(ud, B, obs, S, s, 0) - self.clear(ud, B, obs, S, s, 1)))
+        """敲出价。离散监控按逐次积分"""
+        if obs == 1:
+            w = 1 if cp == "call" else -1
+            lo, hi = (K, None) if cp == "call" else (None, K)
+            lo, hi = (max(lo or B, B), hi) if ud == "down" else (lo, min(hi or B, B))
+            return self.region(w, -w * K, lo, hi, ud, None, S, s) if not (lo and hi and lo >= hi) else mpf(0)
+        return mpf(discrete(cp, ud, float(S), float(K), float(B), float(self.rd), float(self.rf), float(s), float(self.T), int(obs))[0])
+
+    def before(self, ud, B, obs, S, s):
+        """到期那一眼之前都没越界的概率"""
+        if obs <= 1:
+            return mpf(1)
+        T = self.T * (obs - 1) / obs
+        stay = discrete("call" if ud == "down" else "put", ud, float(S), float(B), float(B), float(self.rd), float(self.rf), float(s), float(T), int(obs - 1))[1]
+        return mpf(stay) * exp(self.rd * T)
 
     def no_touch2(self, L, U, ccy, S, s):
         nu, Z, x = self.rd - self.rf + (s * s / 2 if ccy == "for" else -s * s / 2), log(U / L), log(S / L)
@@ -120,9 +117,21 @@ class Exact:
         return call if cp == "call" else self.df[ccy] - call
 
     # vanna-volga
-    def hedge(self, f):
-        """配平 f 的 vega、vanna、volga 的三只香草"""
-        g = lambda h: [diff(lambda s: h(self.S, s), self.atm), diff(h, (self.S, self.atm), (1, 1)), diff(lambda s: h(self.S, s), self.atm, 2)]  # noqa: E731
+    def hedge(self, f, fd=False):
+        """配平 f 的 vega、vanna、volga 的三只香草。逐次积分是双精度,改用固定步长差分,免得高精度微分把网格撑爆"""
+        if fd:
+            v = self.atm * sqrt(self.T)
+            hS, hs = min(self.S * mpf("1e-3"), mpf("0.02") * v * self.S), mpf("0.01") * self.atm
+            d1 = lambda fun, e: (8 * (fun(e) - fun(-e)) - (fun(2 * e) - fun(-2 * e))) / (12 * e)  # noqa: E731
+            def g(h):
+                vega_at = lambda s: d1(lambda e: h(s, self.atm + e), hs)  # noqa: E731
+                return [
+                    vega_at(self.S),
+                    d1(lambda e: vega_at(self.S + e), hS),
+                    (16 * (h(self.S, self.atm + hs) + h(self.S, self.atm - hs)) - h(self.S, self.atm + 2 * hs) - h(self.S, self.atm - 2 * hs) - 30 * h(self.S, self.atm)) / (12 * hs * hs),
+                ]
+        else:
+            g = lambda h: [diff(lambda s: h(self.S, s), self.atm), diff(h, (self.S, self.atm), (1, 1)), diff(lambda s: h(self.S, s), self.atm, 2)]  # noqa: E731
         cols = [g(lambda S, s, cp=cp, K=K: self.van(cp, K, S, s)) for _, cp, K, _ in self.legs]
         return lu_solve(matrix([[cols[j][i] for j in range(3)] for i in range(3)]), matrix(g(f)))
 
@@ -130,9 +139,9 @@ class Exact:
         """远期背着障碍走时,vanna-volga 那部分按 1/(1+carry²) 打折"""
         return 1 / (1 + self.carry ** 2) if (ud == "up") == (self.carry < 0) else mpf(1)
 
-    def corrected(self, ko, end, end_smile, weight, keep):
+    def corrected(self, ko, end, end_smile, weight, keep, fd=False):
         """ko、end:单一波动率的敲出价和它的到期支付;end_smile:到期支付在微笑上的价格"""
-        q = self.hedge(lambda S, s: end(S, s) - ko(S, s))
+        q = self.hedge(lambda S, s: end(S, s) - ko(S, s), fd)
         cost = sum(q[i] * (self.van(cp, K, self.S, vol) - self.van(cp, K, self.S, self.atm)) for i, (_, cp, K, vol) in enumerate(self.legs))
         flat = ko(self.S, self.atm)
         return dict(flat=flat, price=flat + weight * (end_smile - end(self.S, self.atm) - keep * cost), weight=weight, end=end_smile)
@@ -147,13 +156,13 @@ class Exact:
         """全程没碰到障碍的概率;离散监控时不算到期那一眼"""
         if not obs:
             return self.no_touch(ud, B, "dom", self.S, self.atm) / self.df["dom"]
-        return mpf(1) if obs == 1 else self.clear(ud, B, obs, self.S, self.atm, -3)
+        return self.before(ud, B, obs, self.S, self.atm)
 
     def price_no_touch(self, H, ccy, obs=0):
         H = mpf(H)
         ud, cp = ("up", "put") if H > self.S else ("down", "call")
         flat = (lambda S, s: self.stay(ud, H, obs, S, s)) if obs else (lambda S, s: self.no_touch(ud, H, ccy, S, s))
-        return self.bounded(self.corrected(flat, lambda S, s: self.dig(cp, H, ccy, S, s), self.sdig(cp, H, ccy), self.weight(ud, H, obs), self.keep(ud)))[0]
+        return self.bounded(self.corrected(flat, lambda S, s: self.dig(cp, H, ccy, S, s), self.sdig(cp, H, ccy), self.weight(ud, H, obs), self.keep(ud), obs > 1))[0]
 
     def price_no_touch2(self, L, U, ccy):
         """双边:另外夹在两个单边给出的上下限之间,P(都没碰) ≥ 1 − P(碰下边) − P(碰上边)"""
@@ -174,8 +183,8 @@ class Exact:
 
         ko = lambda S, s: self.watched(cp, ud, K, B, obs, S, s) if obs else self.knock_out(cp, ud, K, B, S, s)  # noqa: E731
         r = self.corrected(ko, lambda S, s: end(lambda c, k: self.van(c, k, S, s), lambda c, k: self.dig(c, k, "dom", S, s)),
-                           end(self.svan, lambda c, k: self.sdig(c, k, "dom")), self.weight(ud, B, obs), self.keep(ud))
-        return dict(r, vanilla=self.svan(cp, K), hedge=list(self.hedge(ko)))
+                           end(self.svan, lambda c, k: self.sdig(c, k, "dom")), self.weight(ud, B, obs), self.keep(ud), obs > 1)
+        return dict(r, vanilla=self.svan(cp, K), hedge=list(self.hedge(ko, obs > 1)))
 
     def price_knock_outs(self, ud, K, B, obs):
         """同一行权价的敲出看涨和敲出看跌"""

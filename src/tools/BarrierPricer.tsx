@@ -4,7 +4,7 @@ import { useMarket, usePairParam } from "../state/useMarket";
 import { isRecord, load, num, oneOf, save } from "../state/store";
 import { pairConv } from "../lib/conventions";
 import { marketErrors } from "../lib/marketState";
-import { barrierGreeks, barrierPrice, bgkAdjustedBarrier, discretePrice, type InOut, type UpDown } from "../lib/barrier";
+import { barrierGreeks, barrierPrice, bgkAdjustedBarrier, discreteExact, discretePrice, type InOut, type UpDown } from "../lib/barrier";
 import { gkPrice, type CP } from "../lib/gk";
 import { pairSmile } from "../lib/surface";
 import { vannaVolga } from "../lib/vannavolga";
@@ -57,7 +57,7 @@ export default function BarrierPricer() {
     };
   }, [ok, smile, S, K, B, rd, rf, sigma, T, rebate, cp, ud, io, obs]);
 
-  const tight = ok && obs !== undefined && obs > 1 && Math.abs(Math.log(B / S)) < sigma * Math.sqrt(T / obs); // 只看一次有闭式解,不用提示
+  const tight = ok && obs !== undefined && obs > 1 && !discreteExact(rd, rf, sigma, T, obs) && Math.abs(Math.log(B / S)) < sigma * Math.sqrt(T / obs); // 逐次积分没有这一层近似;只看一次有闭式解
   const name = `${ud === "down" ? "Down" : "Up"}-and-${io === "out" ? "Out" : "In"} ${cp === "call" ? "Call" : "Put"}`;
 
   const curves = useMemo(() => {
@@ -104,7 +104,7 @@ export default function BarrierPricer() {
         <Note>价格用 vanna-volga 计入微笑,是近似价;希腊字母按 ATM 波动率算。</Note>
         <VvNote vv={r?.vv} capped={r?.capped} />
         {ok && <SmileNote smile={smile} />}
-        {tight && <p role="status" className="mt-3 text-xs text-crimson">障碍离现价不到一个观察间隔的波动,离散监控的修正在这里误差大,只作参考。</p>}
+        {tight && <p role="status" className="mt-3 text-xs text-crimson">观察很密、障碍又贴近现价,这里改用 BGK 修正,误差比逐次积分大,只作参考。</p>}
       </Card>
 
       <Card title="价格随即期变化" className="lg:col-span-2">

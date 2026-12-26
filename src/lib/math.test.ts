@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { Phi, PhiInv } from "./norm";
+import { Phi, PhiInv, gauss } from "./norm";
 import { gk, gkPrice, strikeFromDelta, atmStrike, type GKInputs } from "./gk";
 import { smileNodes, pchip } from "./smile";
 import { knockIn, knockOut, bgkAdjustedBarrier } from "./barrier";
@@ -17,6 +17,12 @@ describe("正态分布", () => {
   });
   it("Φ⁻¹∘Φ 往返", () => {
     for (const x of [-3.5, -2, -0.7, 0, 0.3, 1.1, 2.8]) near(PhiInv(Phi(x)), x, 1e-9);
+  });
+  it("高斯–勒让德求积:[0,1] 上权和为 1,二次矩是 1/3", () => {
+    const [x, w] = gauss(5);
+    near([...w].reduce((a, b) => a + b, 0), 1, 1e-14);
+    near([...x].reduce((s, t, i) => s + w[i] * (2 * t - 1) ** 2, 0), 1 / 3, 1e-14);
+    expect(gauss(5)[0]).toBe(x); // 同一阶数只算一次
   });
 });
 

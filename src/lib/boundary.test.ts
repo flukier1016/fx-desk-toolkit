@@ -5,7 +5,7 @@ import { describe, it, expect } from "vitest";
 import { Phi, PhiInv, expPhi } from "./norm";
 import { gk, gkPrice, fwd, vanna, volga, impliedVol, strikeFromDelta, atmStrike, deltaIn, dnsKind, type CP, type DeltaConv, type GKInputs } from "./gk";
 import { cashDigital, assetDigital, hitProbability, oneTouch, noTouch, doubleNoTouch } from "./digital";
-import { knockIn, knockOut, barrierPrice, bgkAdjustedBarrier, type UpDown } from "./barrier";
+import { knockIn, knockOut, barrierPrice, bgkAdjustedBarrier, discreteExact, discretePrice, nearBarrier, watched, type UpDown } from "./barrier";
 import { calibrateSabr, sabrVol } from "./sabr";
 import { smileStrikes } from "./smile";
 import { preset } from "./strategy";
@@ -250,6 +250,19 @@ describe("障碍与触碰的极限", () => {
     for (const m of [5, 20, 63, 250, 5000]) { const p = ko(m); expect(p).toBeLessThan(last); expect(p).toBeGreaterThan(ko()); last = p; }
     near(ko(1e12), ko(), 1e-6);
     near(bgkAdjustedBarrier(7.05, 7.2, 0.055, 0.25, 63), 7.05 * Math.exp(-0.5825971579390106 * 0.055 * Math.sqrt(0.25 / 63)), 1e-14);
+    expect(bgkAdjustedBarrier(7.05, 7.0, 0.055, 0.25, 63, "down")).toBeLessThan(7.05); // 现价已经越过向下障碍,方向仍按下障碍移
+  });
+  it("离散监控:敲入加敲出等于香草;观察不超过 64 次走逐次积分", () => {
+    const c = { ...cny, B: 7.05 };
+    expect(discreteExact(c.rd, c.rf, c.sigma, c.T, 63)).toBe(true); expect(discreteExact(c.rd, c.rf, c.sigma, c.T, 80)).toBe(false);
+    for (const cp of CPS) for (const ud of UDS) {
+      const B = ud === "down" ? 7.05 : 7.35, x = { ...c, B };
+      near(discretePrice(cp, ud, "in", x, 12) + discretePrice(cp, ud, "out", x, 12), gkPrice(cp, x), 1e-12);
+    }
+    near(nearBarrier(0), Math.SQRT1_2, 1e-12); near(nearBarrier(12), 12 + 0.5825971579390106, 1e-12);
+    const past = watched("call", "down", { ...c, S: 7.04 }, 12); expect(past.out).toBeGreaterThan(0); expect(past.before).toBeGreaterThan(0);
+    // 80 次观察改走 BGK;独立逐次积分的敲出价是 4.81026878145
+    near(barrierPrice("call", "down", "out", { S: 100, K: 100, B: 95, rd: 0.1, rf: 0, sigma: 0.3, T: 0.2 }, 80), 4.81026878145, 3e-4);
   });
 });
 

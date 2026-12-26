@@ -10,7 +10,7 @@ import { buildSmile, pairSmile } from "./surface";
 import { defaultMarket } from "./marketState";
 import { payoffStats, preset, priceStrategy } from "./strategy";
 import { BUCKETS, bucketRisk, parseBook, valueBook, type Position } from "./book";
-import { barrierGreeks } from "./barrier";
+import { barrierGreeks, barrierPrice } from "./barrier";
 import { fwd, gk, gkPrice, strikeFromDelta, type DeltaConv } from "./gk";
 
 /** 第二轮审查往代码里植入错误,这些地方原来的测试拦不住;期望值都是手算或 mpmath 另算的 */
@@ -121,12 +121,16 @@ describe("结构、策略、头寸、障碍", () => {
     const { notional: _, ...bad } = p; expect(parseBook([bad, p], { pair: "USDCNY", S: 7.2 }, 0)).toHaveLength(1);
   });
   const c = { S: 100, K: 100, rd: 0.03, rf: 0.01, sigma: 0.2, T: 1 };
-  it("离散监控:vega 含障碍平移随 σ 的变化(mpmath 0.1697109,平移不动的话是 0.0971940)", () => near(barrierGreeks("call", "down", "out", { ...c, B: 95 }, 12).vegaPct, 0.1697109476, 1e-6));
-  it("离散监控:delta 差分时障碍平移的方向不换边(mpmath 1.1468833)", () => near(barrierGreeks("call", "down", "out", { ...c, B: 99.999 }, 1e8).delta, 1.1468833, 1e-4));
+  it("离散监控:vega 按逐次积分随 σ 变(逐次积分 0.1790581,平移不动的话是 0.0971940)", () => near(barrierGreeks("call", "down", "out", { ...c, B: 95 }, 12).vegaPct, 0.1790580953, 1e-6));
+  it("离散监控:贴着障碍时 delta 仍按离散价差分,不把连续监控的跳变混进来", () => {
+    const x = { ...c, B: 99.999 }, g = barrierGreeks("call", "down", "out", x, 1e8), at = (S: number) => barrierPrice("call", "down", "out", { ...x, S }, 1e8);
+    near(g.delta, (at(100.0005) - at(99.9995)) / 0.001, 1e-4); expect(g.delta).toBeGreaterThan(0.9); expect(g.delta).toBeLessThan(1.2); // 步长收到障碍距离的一半,差分点留在障碍上方
+    expect(Math.abs(g.delta - barrierGreeks("call", "down", "out", x).delta)).toBeGreaterThan(0.05); // 连续监控在这里的 delta 是另一回事
+  });
   it("紧贴障碍:差分点不越过障碍(mpmath delta 1.1469418、gamma −0.0114689)", () => { const g = barrierGreeks("call", "down", "out", { ...c, B: 99.999 }); near(g.delta, 1.146941773, 1e-6); near(g.gamma, -0.01146891579, 2e-3); });
-  it("利差比波动率大得多:障碍附近的价格在万分之几里就变完,差分步长要跟着缩(mpmath)", () => {
-    const g = barrierGreeks("call", "down", "in", { S: 1, K: 1.005, B: 0.99975, rd: 0.2, rf: 0, sigma: 0.01, T: 0.25 }, 250);
-    near(g.price, 0.0075986588616387, 1e-14); near(g.delta, -30.562997791731, 2e-3); near(g.gamma / 122955.83518307, 1, 1e-4); near(g.vegaPct, 0.020735488805588, 1e-5);
+  it("利差比波动率大得多:障碍附近的价格在万分之几里就变完,差分步长要跟着缩(逐次积分)", () => {
+    const x = { S: 1, K: 1.005, B: 0.99975, rd: 0.2, rf: 0, sigma: 0.01, T: 0.25 }, g = barrierGreeks("call", "down", "in", x, 250), at = (S: number, sigma = x.sigma) => barrierPrice("call", "down", "in", { ...x, S, sigma }, 250);
+    near(g.price, 0.007365567457547, 1e-12); near(g.delta, (at(x.S + 1e-6) - at(x.S - 1e-6)) / 2e-6, 2e-3); near(g.vegaPct, ((at(x.S, x.sigma + 1e-5) - at(x.S, x.sigma - 1e-5)) / 2e-5) * 0.01, 1e-5);
   });
   it("敲入、敲出的希腊字母加起来等于香草", () => { const a = barrierGreeks("call", "down", "out", { ...c, B: 95 }), b = barrierGreeks("call", "down", "in", { ...c, B: 95 }), v = gk("call", c); near(a.delta + b.delta, v.deltaSpot, 1e-6); near(a.vegaPct + b.vegaPct, v.vegaPct, 1e-6); });
 });

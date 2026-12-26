@@ -51,12 +51,23 @@ export function buildStructure(id: StructId, dir: Dir, m: StructMkt, K: number, 
     const alive = noTouch(m.S, K2, m.rd, m.rf, m.sigma, m.T);
     if (!(alive > 1e-8)) return "none"; // 几乎必然敲出:两个价格都只剩舍入误差,比值没有意义
     const flat = noTouch(m.S, K2, m.rd, m.rf, m.sigma, m.T, "for") / alive;
-    const a = vv?.noTouch(K2, "for"), c = vv?.noTouch(K2), k = a && c ? a.price / c.price : flat;
-    if (!(k > 0 && k < Infinity)) return "none";
-    const legs = ([[prot, 1], [fin, -1]] as const).map(([cp, qty]) => {
+    const a = vv?.noTouch(K2, "for"), c = vv?.noTouch(K2);
+    const legsAt = (k: number) => ([[prot, 1], [fin, -1]] as const).map(([cp, qty]) => {
       const x = vv?.barrier(cp, ud, "out", { K: k, B: K2 });
       return { cp, K: k, qty, sigma: x ? NaN : m.sigma, price: x ? x.price : knockOut(cp, ud, { S: m.S, K: k, B: K2, rd: m.rd, rf: m.rf, sigma: m.sigma, T: m.T }), B: K2, capped: x?.capped };
     });
+    const net = (k: number) => legsAt(k).reduce((sum, l) => sum + l.qty * l.price, 0);
+    // 微笑修正把某个价格夹在边界上时,那个比值不再让两条腿正好抵消,从它出发用割线法找净权利金为零的地方
+    let k = a && c ? a.price / c.price : flat, n1 = net(k);
+    if (Math.abs(n1) > 1e-12 * m.S) {
+      let x0 = k * 1.001, n0 = net(x0);
+      for (let i = 0; i < 30 && Math.abs(n1) > 1e-13 * m.S && n1 !== n0; i++) {
+        [x0, n0, k] = [k, n1, k - (n1 * (k - x0)) / (n1 - n0)];
+        n1 = net(k);
+      }
+    }
+    if (!(k > 0 && k < Infinity && Math.abs(n1) < 1e-9 * m.S)) return "none";
+    const legs = legsAt(k);
     return { ...done(legs.map(({ capped: _, ...l }) => l), k), flat, capped: Boolean(a?.capped || c?.capped || legs.some((l) => l.capped)) };
   }
 

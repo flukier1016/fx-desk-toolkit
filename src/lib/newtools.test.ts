@@ -150,7 +150,7 @@ describe("客户结构", () => {
     for (const [dir, B, far] of [["buy", 7.6, 7.2 * 4], ["sell", 6.8, 7.2 / 4]] as const) {
       const r = ok(buildStructure("ko-forward", dir, sm, NaN, B)), plain = ok(buildStructure("ko-forward", dir, m, NaN, B));
       expect(r.flat).toBeCloseTo(plain.solved, 12); expect(r.capped).toBe(false); expect(Math.sign(r.solved - F)).toBe(Math.sign(plain.solved - F));
-      expect(r.solved).toBeCloseTo(sm.vv!.noTouch(B, "for").price / sm.vv!.noTouch(B).price, 12);
+      expect(r.solved).toBeCloseTo(sm.vv!.noTouch(B, "for").price / sm.vv!.noTouch(B).price, 10); expect(Math.abs(r.net)).toBeLessThan(1e-10);
       expect(r.legs.map((l) => l.price)).toEqual(r.legs.map((l) => sm.vv!.barrier(l.cp, dir === "buy" ? "up" : "down", "out", { K: r.solved, B }).price));
       expect(Math.abs(r.solved - plain.solved)).toBeGreaterThan(0.005); // 美元看涨贵 0.8 个波动率时,执行价差 50 pips 以上
       expect(ok(buildStructure("ko-forward", dir, sm, NaN, far)).solved).toBeCloseTo(F, 5);

@@ -97,3 +97,25 @@ export function PhiInv(p: number): number {
   }
   return x;
 }
+
+const rules = new Map<number, [Float64Array, Float64Array]>();
+/** [0, 1] 上 n 点高斯–勒让德求积的节点和权重 */
+export function gauss(n: number): [Float64Array, Float64Array] {
+  const old = rules.get(n);
+  if (old) return old;
+  const x = new Float64Array(n), w = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    let z = Math.cos((Math.PI * (i + 0.75)) / (n + 0.5)), slope = 1;
+    for (let k = 0; k < 20; k++) { // 牛顿法求勒让德多项式的根,三四步就到机器精度
+      let p = 1, q = 0;
+      for (let j = 0; j < n; j++) [p, q] = [((2 * j + 1) * z * p - j * q) / (j + 1), p];
+      slope = (n * (z * p - q)) / (z * z - 1);
+      const dz = p / slope;
+      z -= dz;
+      if (Math.abs(dz) < 1e-15) break;
+    }
+    x[i] = (1 - z) / 2; w[i] = 1 / ((1 - z * z) * slope * slope);
+  }
+  rules.set(n, [x, w]);
+  return [x, w];
+}

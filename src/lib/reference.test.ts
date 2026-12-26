@@ -66,29 +66,28 @@ describe("障碍:带吸收边界的密度积分对拍", () => {
     }
   });
   it("离散监控 vs 逐次积分:四种方向、行权价在障碍内外、从只看一次到每周看", () => {
-    /** 障碍离现价 1 个观察间隔以外的允许误差:[敲出价(现价的 bp), 不触碰与触碰即付(赔付的 %)];近于 1 个间隔的页面有提示 */
-    const tol: Record<number, [number, number]> = { 1: [1e-8, 1e-10], 2: [3.5, 0.3], 3: [2, 0.16], 6: [2, 0.12], 13: [2, 0.06], 52: [0.1, 0.005] };
     const worst = { now: 0, shift: 0 }, seen = new Set<string>();
     for (const [name, cp, ud, obs, K, B, ko, stay, hit] of fx.watched as unknown as [string, CP, UpDown, number, number, number, number, number, number][]) {
       const m = { ...fx.vanilla.find((r) => r.name === name)!.mkt, K, B }, x = watched(cp, ud, m, obs), what = `${name} ${cp} ${ud} 看 ${obs} 次 K${K} B${B}`;
-      const near = obs > 1 && Math.abs(Math.log(B / m.S)) < m.sigma * Math.sqrt(m.T / obs), [bp, pct] = near ? [30, 1.2] : tol[obs], err = (Math.abs(x.out - ko) / m.S) * 1e4;
-      expect(err, `${what} 敲出`).toBeLessThan(bp); expect(Math.abs(x.stay - stay) * 100, `${what} 不触碰`).toBeLessThan(pct); expect(Math.abs(x.hit - hit) * 100, `${what} 触碰即付`).toBeLessThan(pct);
+      expect(Math.abs(x.out - ko), `${what} 敲出`).toBeLessThan(1e-11 * m.S); expect(Math.abs(x.stay - stay), `${what} 不触碰`).toBeLessThan(1e-12); expect(Math.abs(x.hit - hit), `${what} 触碰即付`).toBeLessThan(1e-12);
       const back = (io: InOut, S = m.S) => barrierPrice(cp, ud, io, { ...m, S, rebate: 1 }, obs) - barrierPrice(cp, ud, io, { ...m, S }, obs); // 返还金:敲出时付在碰到那天,敲入时付在到期仍没碰到
-      expect(Math.abs(back("out") - hit) * 100, `${what} 敲出返还金`).toBeLessThan(pct); expect(Math.abs(back("in") - stay) * 100, `${what} 敲入返还金`).toBeLessThan(pct);
-      if (obs > 1) expect(discretePrice(cp, ud, "out", { ...m, S: B * (ud === "down" ? 0.5 : 2), rebate: 0.3 }, obs), `${what} 现价早已越过障碍`).toBe(0.3);
-      if (near) continue;
-      seen.add(`${cp} ${ud} ${ko > 1e-12} ${K > B}`); worst.now = Math.max(worst.now, err);
-      worst.shift = Math.max(worst.shift, (Math.abs(knockOut(cp, ud, { ...m, B: bgkAdjustedBarrier(B, m.S, m.sigma, m.T, obs) }) - ko) / m.S) * 1e4);
+      expect(Math.abs(back("out") - hit), `${what} 敲出返还金`).toBeLessThan(1e-12); expect(Math.abs(back("in") - stay), `${what} 敲入返还金`).toBeLessThan(1e-12);
+      if (obs > 1) { // 现价已经越过障碍、还没到第一个观察日:合约还在,返还金按第一次观察到敲出的折现付
+        const S = B * (ud === "down" ? 0.5 : 2), past = watched(cp, ud, { ...m, S }, obs);
+        expect(discretePrice(cp, ud, "out", { ...m, S, rebate: 0.3 }, obs), `${what} 现价早已越过障碍`).toBeCloseTo(past.out + 0.3 * past.hit, 12);
+        expect(past.hit).toBeGreaterThan(0.9);
+      }
+      seen.add(`${cp} ${ud} ${ko > 1e-12} ${K > B}`); worst.now = Math.max(worst.now, (Math.abs(x.out - ko) / m.S) * 1e4);
+      worst.shift = Math.max(worst.shift, (Math.abs(knockOut(cp, ud, { ...m, B: bgkAdjustedBarrier(B, m.S, m.sigma, m.T, obs, ud) }) - ko) / m.S) * 1e4);
     }
-    expect(seen.size).toBe(8); expect(worst.shift).toBeGreaterThan(100); expect(worst.now).toBeLessThan(3); // 只移障碍会差一百多个基点
+    expect(seen.size).toBe(8); expect(worst.shift).toBeGreaterThan(100); expect(worst.now).toBeLessThan(1e-6); // 只移障碍会差一百多个基点;逐次积分对上参考值
   });
-  it("BGK 修正 vs 50 次观察的逐日积分:障碍离现价 1.5 个 σ√Δt 以外误差 < 0.1%", () => {
+  it("逐次积分 vs 50 次观察的逐日积分:与参考值一致,并比连续监控更接近", () => {
     for (const { cp, ud, obs, B, mkt, ko } of fx.discrete) {
-      const c = { ...mkt, B }, bgk = barrierPrice(cp as CP, ud as UpDown, "out", c, obs), cont = knockOut(cp as CP, ud as UpDown, c);
-      const steps = Math.abs(Math.log(B / mkt.S)) / (mkt.sigma * Math.sqrt(mkt.T / obs));
-      if (steps > 1.5) expect(Math.abs(bgk / ko - 1), `B=${B}`).toBeLessThan(1e-3);
-      expect(Math.abs(bgk - ko), `B=${B} 修正后应比连续监控更接近真值`).toBeLessThan(Math.abs(cont - ko));
-      expect(bgkAdjustedBarrier(B, mkt.S, mkt.sigma, mkt.T, obs)).toBeLessThan(B);
+      const c = { ...mkt, B }, got = barrierPrice(cp as CP, ud as UpDown, "out", c, obs), cont = knockOut(cp as CP, ud as UpDown, c);
+      expect(Math.abs(got - ko), `B=${B}`).toBeLessThan(1e-10);
+      expect(Math.abs(got - ko), `B=${B} 应比连续监控更接近真值`).toBeLessThan(Math.abs(cont - ko));
+      expect(bgkAdjustedBarrier(B, mkt.S, mkt.sigma, mkt.T, obs, "down")).toBeLessThan(B);
     }
   });
 });

@@ -229,7 +229,14 @@ describe("极限", () => {
   it("已经碰到:敲出只剩返还金,敲入就是微笑上的香草,不触碰为零", () => {
     for (const s of SETS) for (const ud of UDS) for (const z of [0, 0.5]) {
       const B = s.at(ud === "up" ? -z : z), K = s.at(0.3);
-      for (const obs of [undefined, 12]) { expect(s.vv.barrier("call", ud, "out", { K, B, rebate: 0.1 }, obs).price).toBe(0.1); near(s.vv.barrier("call", ud, "in", { K, B }, obs).price, s.van("call", K), 1e-13 * s.S); }
+      const cp: CP = ud === "down" ? "call" : "put"; // 普通敲出:行权价在障碍外侧,到期还有赔付;反向敲出在这里本来就是零
+      for (const obs of [undefined, 12]) {
+        if (!obs) { expect(s.vv.barrier(cp, ud, "out", { K, B, rebate: 0.1 }, obs).price).toBe(0.1); near(s.vv.barrier(cp, ud, "in", { K, B }, obs).price, s.van(cp, K), 1e-13 * s.S); }
+        else {
+          const ko = s.vv.barrier(cp, ud, "out", { K, B }, obs), withReb = s.vv.barrier(cp, ud, "out", { K, B, rebate: 0.1 }, obs);
+          expect(ko.flat).toBeGreaterThan(0); near(withReb.price - ko.price, 0.1 * s.vv.oneTouch(B, "hit", "dom", obs).price, 1e-12 * s.S);
+        }
+      }
       expect(s.vv.doubleNoTouch(s.at(0), s.at(1)).price).toBe(0); expect(s.vv.noTouch(s.S).price).toBe(0); near(s.vv.oneTouch(s.S).price, Math.exp(-s.rd * s.T), 1e-15);
     }
   });

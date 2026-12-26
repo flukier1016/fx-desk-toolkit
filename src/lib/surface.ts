@@ -70,18 +70,19 @@ function fromMarketStrangle(k: Marks): SmileModel | null {
     x -= g;
     if (Math.abs(g) < 1e-12) break;
   }
-  // 再换成 SABR 收尾。拟合不了就停在抛物线的结果上,由 exact = false 告诉使用者
-  let x0 = NaN, g0 = NaN;
-  for (let i = 0; i < 12; i++) {
+  // 再换成 SABR 收尾。抛物线停的地方 SABR 可能刚好拟合不了,再走几步常常就有精确解;走了几步还不行,才停在第一次校准上,由 exact = false 告诉使用者
+  let x0 = NaN, g0 = NaN, first: SmileModel | null = null, rough = 0;
+  for (let i = 0; i < 16; i++) {
     const model = calibrate(k, x);
-    if (!model?.exact) return model;
+    if (!model) return first && { ...first, exact: false };
+    first ??= model;
+    if (!model.exact && ++rough > 4) break;
     const g = gap(model.vol);
-    if (Math.abs(g) < 5e-10) return model;
+    if (model.exact && Math.abs(g) < (i < 12 ? 5e-10 : 2e-9)) return model; // SABR 拟合自己的残差可能就有 1e-9
     const secant = (g - g0) / (x - x0);
     [x0, g0, x] = [x, g, x - g / (Math.abs(x - x0) > 1e-6 && secant > 0.25 ? secant : 1)];
   }
-  const last = calibrate(k, x);
-  return last && { ...last, exact: last.exact && Math.abs(gap(last.vol)) < 2e-9 }; // SABR 拟合自己的残差可能就有这么大
+  return first && { ...first, exact: false };
 }
 
 /** 10Δ 的市场宽跨 → 微笑口径,锚点行跟着换。10Δ 不参与校准,所以 25Δ 以内仍是 SABR;往外按 ln K 线性加一段,到 10Δ 锚点正好补齐
